@@ -1,180 +1,189 @@
-# Indie Core Launchpad — Fuaye Ödül Roketi
+# Indie Core Launchpad: Lobby Prize Rocket
 
-Tek tuşla (`SPACE`) oynanan, 8 duraklı dikey roket zamanlama oyunu. Kiosk modunda 1920×1080 tam ekran çalışır, internet gerektirmez.
+[Türkçe README](README.tr.md)
 
-Bu depo hem oyunun kaynak kodunu hem de Windows kurulum paketlerini ve otomatik güncelleme dosyalarını ([Releases](../../releases)) barındırır. Kurulu kiosklar yeni sürümleri buradan indirir.
+A one-button (`SPACE`) vertical rocket timing game with 8 stages. It runs fullscreen at 1920×1080 in kiosk mode and needs no internet.
 
-## MASAÜSTÜ UYGULAMASI (Windows Setup.exe) — önerilen kurulum
+This repository holds both the game's source code and the Windows installers and auto-update files ([Releases](../../releases)). Installed kiosks download new versions from here.
 
-1. [Releases](../../releases/latest) sayfasından `IndieCore-Launchpad-Setup-<sürüm>.exe` dosyasını indirin (ya da `npm run build:win` ile `release\` klasöründe üretin), kiosk bilgisayarına kopyalayın ve çalıştırın (SmartScreen uyarısında *Ek bilgi → Yine de çalıştır*). Node.js, terminal veya tarayıcı gerekmez.
-2. Kurulum sihirbazı: klasör seçilebilir, masaüstü + Başlat menüsü kısayolu (**Indie Core Launchpad**) oluşturulur, bitişte **"Indie Core Launchpad'i Şimdi Çalıştır"** işaretli gelir.
-3. Masaüstü ikonuna çift tık → oyun doğrudan tam ekran açılır (çerçevesiz, ekran uyumaz). Görevliler **Alt+Tab** veya **Win** tuşuyla diğer pencerelere geçebilir; oyuna dönünce tam ekran ve tuşlar kendiliğinden geri gelir.
-4. **Çıkış:** `Ctrl + Shift + Q` → yönetici PIN'i → "Evet, Kapat" veya Admin → Sistem → **"Uygulamadan Çık (Masaüstüne Dön)"**. Alt+F4, Ctrl+W, F5, F11, F12 çalışmaz.
-5. **Veriler** (stok, ayarlar, loglar): `%APPDATA%\Indie Core Launchpad` — yeniden başlatma, güncelleme ve kaldırma verileri silmez. Chrome kiosk sürümünden geçerken: eski sürümde Admin → Sistem → **Yedek İndir**, masaüstü uygulamasında **Yedekten Geri Yükle**.
-6. Kaldırma: Ayarlar → Uygulamalar → Indie Core Launchpad → Kaldır.
-7. Servis testi: `"C:\...\Indie Core Launchpad\IndieCoreLaunchpad.exe" --selftest=C:	emp` → gizli açılır, `selftest.json` + `selftest.png` yazar (WebGL/GPU, fontlar, çıkış köprüsü, kalıcı veri) ve kendini kapatır.
+The game's interface is in Turkish; on-screen labels are quoted below in Turkish with a translation.
 
-### Otomatik güncelleme (OTA, GitHub Releases)
-- Uygulama açılıştan 3 sn sonra ve 4 saatte bir yeni sürümü denetler, **arka planda sessizce indirir** (yalnızca değişen bloklar, `.blockmap` ile). İnternet yoksa hiçbir uyarı çıkmaz, oyun etkilenmez (ayrıntı: `%APPDATA%\Indie Core Launchpad\update.log`).
-- **Asla kendiliğinden yeniden başlamaz.** İndirilen sürüm şu durumlarda kurulur: Admin → Sistem → *Yazılım Güncelleme* → **"Güncellemeyi Kur ve Yeniden Başlat"**; ya da *"Bekleme Ekranında otomatik kur"* açıksa kiosk boştayken (bekleme ekranı ≥15 sn, son 15 sn'de tuşa basılmamış); ya da uygulamadan PIN ile çıkıldığında.
-- Stok, ayar ve loglar güncellemede korunur (`%APPDATA%\Indie Core Launchpad`).
-- **Yayınlama (tek komut):** `npm run ship` → sürümü otomatik +1 (patch) yapar, `npm run build:win` ile derler, dosyaları doğrular, `chore(release): vX.Y.Z` commit + etiket atar, push eder ve `gh release create` ile bu depoya (`deveciozgur/indie-core-arcade`) **Latest** olarak yükler. Seçenekler: `npm run ship -- --minor`, `-- --major`, `-- 1.3.0`, `-- --dry-run` (yalnızca planı gösterir). Gerekenler: `gh auth login` yapılmış GitHub CLI ve temiz `main` dalı. Betik, yönetici PIN'inin sabit **7921** olduğunu hem kodda hem derlenen pakette doğrular; değilse yayın yapmaz. (Eski yol: `$env:GH_TOKEN` + `npm run release:win`.) Setup.exe + `latest.yml` GitHub Releases'e yüklenir; kurulu kiosklar bir sonraki denetimde bulur. Repo **public** olmalıdır (private repo, uygulamanın içine token gömmeyi gerektirir).
-- Servis testi: `ICLP_UPDATE_URL` ortam değişkeni güncelleme kaynağını geçici olarak bir HTTP klasörüne (`latest.yml` + Setup.exe) yönlendirir.
+## DESKTOP APP (Windows Setup.exe): recommended installation
 
-Geliştirici: `npm run electron:dev` (Vite + pencereli Electron, DevTools açık) · `npm run electron:preview` (derlenmiş sürüm) · `npm run build:win` (Setup.exe → `release/`). Simge: `build/icon.ico` (`build/make_icon.py` ile üretilir).
+1. Download `IndieCore-Launchpad-Setup-<version>.exe` from the [Releases](../../releases/latest) page (or build it into the `release\` folder with `npm run build:win`), copy it to the kiosk computer and run it (on the SmartScreen warning: *More info → Run anyway*). No Node.js, terminal or browser is needed.
+2. Setup wizard: the folder can be chosen, a desktop and Start menu shortcut (**Indie Core Launchpad**) is created, and **"Indie Core Launchpad'i Şimdi Çalıştır"** (run now) is checked at the end.
+3. Double-click the desktop icon → the game opens straight in fullscreen (frameless, the screen doesn't sleep). Staff can switch to other windows with **Alt+Tab** or the **Win** key; when they return to the game, fullscreen and the keys come back on their own.
+4. **Exit:** `Ctrl + Shift + Q` → admin PIN → "Evet, Kapat" (yes, close), or Admin → Sistem → **"Uygulamadan Çık (Masaüstüne Dön)"** (exit to desktop). Alt+F4, Ctrl+W, F5, F11 and F12 don't work.
+5. **Data** (stock, settings, logs): `%APPDATA%\Indie Core Launchpad`. Restarting, updating and uninstalling don't delete it. When moving from the Chrome kiosk version: in the old version Admin → Sistem → **Yedek İndir** (download backup), in the desktop app **Yedekten Geri Yükle** (restore from backup).
+6. Uninstall: Settings → Apps → Indie Core Launchpad → Uninstall.
+7. Service test: `"C:\...\Indie Core Launchpad\IndieCoreLaunchpad.exe" --selftest=C:\temp` → opens hidden, writes `selftest.json` + `selftest.png` (WebGL/GPU, fonts, exit bridge, persistent data) and closes itself.
 
-## SAHA OPERASYON REHBERİ (Etkinlik Günü)
+### Automatic updates (OTA, GitHub Releases)
+- The app checks for a new version 3 s after launch and every 4 hours, and **downloads it silently in the background** (only the changed blocks, using `.blockmap`). Without internet nothing is shown and the game isn't affected (details: `%APPDATA%\Indie Core Launchpad\update.log`).
+- **It never restarts by itself.** The downloaded version is installed when: Admin → Sistem → *Yazılım Güncelleme* (software update) → **"Güncellemeyi Kur ve Yeniden Başlat"** (install and restart); or, if *"Bekleme Ekranında otomatik kur"* (auto-install on the attract screen) is on, while the kiosk is idle (attract screen ≥15 s, no key pressed in the last 15 s); or when someone exits the app with the PIN.
+- Stock, settings and logs are kept through updates (`%APPDATA%\Indie Core Launchpad`).
+- **Publishing (one command):** `npm run ship` → bumps the version (+1 patch), builds with `npm run build:win`, verifies the files, creates a `chore(release): vX.Y.Z` commit and tag, pushes, and uploads to this repository (`deveciozgur/indie-core-arcade`) as **Latest** with `gh release create`. Options: `npm run ship -- --minor`, `-- --major`, `-- 1.3.0`, `-- --dry-run` (only shows the plan). Requirements: GitHub CLI after `gh auth login` and a clean `main` branch. The script checks that the admin PIN is the fixed **7921** in both the code and the built package, and refuses to publish otherwise. (Old way: `$env:GH_TOKEN` + `npm run release:win`.) Setup.exe + `latest.yml` are uploaded to GitHub Releases; installed kiosks find them on their next check. The repository must be **public** (a private repo would require embedding a token in the app).
+- Service test: the `ICLP_UPDATE_URL` environment variable temporarily points the update source at an HTTP folder (`latest.yml` + Setup.exe).
 
-### Kurulum (bir kez, internet varken)
-1. Kiosk bilgisayarına **Node.js LTS** ve **Google Chrome** (yoksa Edge kullanılır) kurun.
-2. Proje klasörünü kopyalayın.
-3. Ekran ayarı: 1920×1080, Windows uyku/ekran kapanma: **Asla** (oyun ekranı da uyanık tutar).
+Developer: `npm run electron:dev` (Vite + windowed Electron, DevTools open) · `npm run electron:preview` (built version) · `npm run build:win` (Setup.exe → `release/`). Icon: `build/icon.ico` (generated with `build/make_icon.py`).
 
-### Etkinlik sabahı
-1. **Windows:** `START_KIOSK_WINDOWS.bat` dosyasına çift tıklayın · **macOS:** `START_KIOSK_MAC.command` (ilk sefer: `chmod +x START_KIOSK_MAC.command`).
-2. Betik: bağımlılık kontrolü → üretim derlemesi → yerel sunucu (`http://127.0.0.1:4317`) → Chrome tam ekran kiosk.
-3. İlk tuş/tıklamada ses açılır. Admin → Genel & Kurallar → Ses → **Test** butonlarıyla hoparlörü deneyin.
-4. Admin → **Ekonomi & Denge**: senaryoyu seçin (sabah Mod 2 Dengeli, kapanışa yakın Mod 3 Happy Hour), stokları kontrol edin.
-5. Admin → Sistem → **Yedekle** ile başlangıç yedeği alın.
+## FIELD OPERATIONS GUIDE (Event Day)
 
-### Gün içinde
-- Tarayıcı kapanır/çökerse 3 sn'de **kendiliğinden yeniden açılır**; veriler kaybolmaz.
-- Oyuncu ekranı terk ederse 20 sn sonra bekleme ekranına döner. Yönetici paneli 2 dk boş kalırsa kapanır.
-- Birkaç saatte bir Admin → Sistem → **Yedekle** (USB'ye kopyalayın).
+This guide covers the Chrome kiosk mode, the fallback to the desktop app.
 
-### Kapanış / bilgisayar değişimi
-- Tamamen kapatmak: oyunda `Ctrl + Shift + X` → yönetici PIN'i → "Evet, Kapat" (veya Admin → Sistem → "Uygulamadan Çık"). Tarayıcı kapanır, başlatıcı yeniden açmaz, yerel sunucu durur. Yedek yol: `STOP_KIOSK_WINDOWS.bat` (Mac: Terminal'de Ctrl+C).
-- Yedek bilgisayara geçiş: eski → Admin → Sistem → **Yedekle** → yeni bilgisayarda betiği çalıştır → Admin → Sistem → **Yedekten Geri Yükle**.
+### Setup (once, while online)
+1. Install **Node.js LTS** and **Google Chrome** (Edge is used if Chrome is missing) on the kiosk computer.
+2. Copy the project folder.
+3. Display: 1920×1080; Windows sleep/screen off: **Never** (the game screen also keeps the display awake).
 
-### Klavye kısayolları
-| Tuş | İşlev |
+### Event morning
+1. **Windows:** double-click `START_KIOSK_WINDOWS.bat` · **macOS:** `START_KIOSK_MAC.command` (first time: `chmod +x START_KIOSK_MAC.command`).
+2. The script: dependency check → production build → local server (`http://127.0.0.1:4317`) → fullscreen Chrome kiosk.
+3. Sound turns on with the first key press or click. Try the speakers with Admin → Genel & Kurallar (general & rules) → Ses (sound) → **Test** buttons.
+4. Admin → **Ekonomi & Denge** (economy & balance): choose the scenario (in the morning Mode 2 Balanced, near closing Mode 3 Happy Hour) and check the stock.
+5. Take a starting backup with Admin → Sistem → **Yedekle** (back up).
+
+### During the day
+- If the browser closes or crashes, it **reopens by itself** within 3 s; no data is lost.
+- If a player leaves the screen, it returns to the attract screen after 20 s. The admin panel closes after 2 minutes idle.
+- Every few hours: Admin → Sistem → **Yedekle** (copy it to a USB drive).
+
+### Closing / switching computers
+- To close completely: in the game `Ctrl + Shift + X` → admin PIN → "Evet, Kapat" (or Admin → Sistem → "Uygulamadan Çık"). The browser closes, the launcher doesn't reopen it, and the local server stops. Fallback: `STOP_KIOSK_WINDOWS.bat` (Mac: Ctrl+C in Terminal).
+- Moving to a backup computer: old one → Admin → Sistem → **Yedekle** → run the script on the new computer → Admin → Sistem → **Yedekten Geri Yükle**.
+
+### Keyboard shortcuts
+| Key | Function |
 |---|---|
-| `SPACE` | Başlat / ateşle / (Mod B) devam · sonuç ekranını geç (2 sn sonra) |
-| `← →` / `1` `2` | Stamp seçimi (Standart / Turbo) |
-| `M` | Sesi anında kapat / aç (sol altta ikon) |
-| `Ctrl + Shift + A` | Gizli yönetici paneli → yönetici PIN'i (sağ üst köşeye 2 sn'de 5 tık da açar) |
-| `Ctrl + Shift + Q` (veya X) | Uygulamadan / kiosk'tan çıkış → yönetici PIN'i + onay |
-| `Ctrl + Shift + Enter` | Görevli onayı: +1 oyun hakkı ("Görevli onayı" açıksa) |
-| `Ctrl + Shift + T` | Görevli: sonraki oyun Turbo Boost (stamp modu "Görevli verir") |
-| `Esc` | **Duraklatma menüsü** (her ekranda, demo uçuşu dahil): Oyuna Dön · Ses Aç/Kapat · Ayarlar (PIN) · Oyundan Çık (PIN). Menü açıkken oyun/demo donar; tekrar Esc ile devam. Yönetici panelinde Esc paneli kapatıp menüye döner. |
+| `SPACE` | Start / fire / (Mode B) continue · skip the result screen (after 2 s) |
+| `← →` / `1` `2` | Stamp choice (Standard / Turbo) |
+| `M` | Mute / unmute instantly (icon at bottom left) |
+| `Ctrl + Shift + A` | Hidden admin panel → admin PIN (5 clicks in 2 s in the top-right corner also open it) |
+| `Ctrl + Shift + Q` (or X) | Exit the app / kiosk → admin PIN + confirmation |
+| `Ctrl + Shift + Enter` | Staff approval: +1 play credit (when "Görevli onayı" / staff approval is on) |
+| `Ctrl + Shift + T` | Staff: next game gets Turbo Boost (stamp mode "Görevli verir" / given by staff) |
+| `Esc` | **Pause menu** (on every screen, including the demo flight): Oyuna Dön (resume) · Ses Aç/Kapat (sound on/off) · Ayarlar (settings, PIN) · Oyundan Çık (quit, PIN). While the menu is open the game/demo freezes; Esc again to continue. In the admin panel, Esc closes the panel and returns to the menu. |
 
-### Kiosk korumaları
-F5, Ctrl+R, Ctrl+P, Ctrl+S, F12, Ctrl+Shift+I, Alt+←/→, Backspace geri, sağ tık, metin seçimi, sürükleme, zoom engelli; ekran geçişlerinde 1.5 sn tuş kilidi; oyun sonucu tek işlemde (log + stok) çökme-güvenli yazılır ve son sağlam kopya `.bak` olarak tutulur.
-**Engellenemeyenler:** Ctrl+W, Alt+F4, Alt+Tab, Windows tuşu tarayıcı/işletim sistemine aittir — tarayıcı kapanırsa betik yeniden açar. Tam kilit için Windows "Atanmış Erişim (Kiosk)" modu önerilir.
-**Not:** `--incognito` bilerek kullanılmaz: gizli modda tarayıcı kapanınca stok ve loglar silinir. Kiosk, proje klasöründeki ayrı `.kiosk-profile` profilini kullanır (kişisel Chrome'a dokunmaz).
+### Kiosk protections
+F5, Ctrl+R, Ctrl+P, Ctrl+S, F12, Ctrl+Shift+I, Alt+←/→, Backspace back, right-click, text selection, dragging and zoom are blocked; a 1.5 s key lock on screen transitions; the game result is written crash-safely in one operation (log + stock), and the last good copy is kept as `.bak`.
+**Can't be blocked:** Ctrl+W, Alt+F4, Alt+Tab and the Windows key belong to the browser/operating system; if the browser closes, the script reopens it. For a full lockdown, Windows "Assigned Access (Kiosk)" mode is recommended.
+**Note:** `--incognito` is deliberately not used: in incognito mode, stock and logs are deleted when the browser closes. The kiosk uses a separate `.kiosk-profile` profile in the project folder (it doesn't touch your personal Chrome).
 
-## Kurulum
+## Installation
 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
 ```
 
-Kalıcı kurulum için: `npm run build` → `npm run preview` (dist klasörünü sunar).
+For a permanent setup: `npm run build` → `npm run preview` (serves the dist folder).
 
-Gerçek kiosk için Chrome:
+Chrome for a real kiosk:
 
 ```bash
 chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 ```
 
-## Görsel Katman: Gerçek Zamanlı 3D (Three.js / React Three Fiber)
+## Visual Layer: Real-Time 3D (Three.js / React Three Fiber)
 
-- **Sahne:** `src/three/` — tam ekran R3F canvas HUD'un arkasında. Prosedürel roket (Lathe gövde, 3 delta kanat, clearcoat cam kokpit, titanyum nozül), kenetleme kollu fırlatma rampası, torus durak kapıları, InstancedMesh parçacıklar (alev, duman, kıvılcım, 3D konfeti), irtifaya göre değişen gökyüzü, 3D bulut/gezegen/asteroit/yıldız ve zirvede altın aurora.
-- **Işık:** Key (sıcak, gölgeli) + Fill (mavi-mor) + Rim (kontur) ve çevrimdışı stüdyo ortamı (RoomEnvironment → PMREM). İnternet gerekmez.
-- **Kamera:** Yaylı takip, hızla genişleyen FOV, kalkış/vuruş/yanmada mikro sarsıntı; bekleme ekranında yakın kahraman çekimi.
-- **Ödüller:** 8 ödül prosedürel 3D model; sağ paneldeki ikonlar bu modellerin açılışta alınan render'larıdır. PS5 kartı ve zafer ekranında model kendi küçük canvas'ında döner.
-- **Mantık ayrımı:** `src/game/engine.ts` sadece zamanlama/oyun mantığıdır; 3D sahne `sceneBus` üzerinden durumu okur.
+- **Scene:** `src/three/`, a fullscreen R3F canvas behind the HUD. A procedural rocket (lathe body, 3 delta fins, clearcoat glass cockpit, titanium nozzle), a launch pad with clamp arms, torus stage gates, InstancedMesh particles (flame, smoke, sparks, 3D confetti), a sky that changes with altitude, 3D clouds/planets/asteroids/stars and a golden aurora at the summit.
+- **Lighting:** Key (warm, shadow-casting) + Fill (blue-purple) + Rim (outline) and an offline studio environment (RoomEnvironment → PMREM). No internet needed.
+- **Camera:** spring follow, FOV that widens with speed, micro-shake on launch/hit/burn; a close hero shot on the attract screen.
+- **Prizes:** the 8 prizes are procedural 3D models; the icons in the right panel are renders of these models taken at startup. On the PS5 card and the victory screen, the model rotates in its own small canvas.
+- **Logic split:** `src/game/engine.ts` is only timing/game logic; the 3D scene reads the state through `sceneBus`.
 
-## VFX & Performans (Technical Art)
+## VFX & Performance (Technical Art)
 
-- **Post-processing:** `src/three/Effects.tsx` — HDR (half-float) seçici Bloom (eşik 1.2: yalnızca HDR alev, plazma izi, kıvılcım, kapı enerji akımları, PS5 altın ışıkları), Khronos PBR Neutral tone mapping, renk düzeltme, sinematik vinyet.
-- **Atmosfer:** `src/three/sky.ts` + `World.tsx` — irtifaya göre gökyüzü shader'ı ve sahne sisi (gündüz → gün batımı → uzay moru → zirvede altın ufuk parıltısı + aurora).
-- **VFX:** `Fx.tsx` (havuzlu InstancedMesh: plazma egzozu, egzoz halkaları, duman, kıvılcım, metalik çift taraflı konfeti şeritleri), `Trail.tsx` (kameraya bakan plazma şeridi), `SpeedLines.tsx` (warp çizgileri), `Gates.tsx` (GLSL enerji akımı, elektrik kıvılcımları, şok dalgası diski).
-- **Performans:** kare döngülerinde nesne üretimi yok (önbellekli vektör/renk, struct-of-arrays havuzlar, ölen partikül = ölçek 0), `dpr={[1, 1.5]}`, tek gölgeli ışık (1024²), açılışta shader ön-derleme, zafer ışığı sahnede sabit (ışık sayısı değişince tüm shader'lar yeniden derlenmesin diye).
+- **Post-processing:** `src/three/Effects.tsx`: HDR (half-float) selective Bloom (threshold 1.2: only the HDR flame, plasma trail, sparks, gate energy currents and PS5 gold lights), Khronos PBR Neutral tone mapping, color grading, a cinematic vignette.
+- **Atmosphere:** `src/three/sky.ts` + `World.tsx`: a sky shader and scene fog that follow altitude (day → sunset → space purple → a golden horizon glow + aurora at the summit).
+- **VFX:** `Fx.tsx` (pooled InstancedMesh: plasma exhaust, exhaust rings, smoke, sparks, metallic double-sided confetti ribbons), `Trail.tsx` (camera-facing plasma ribbon), `SpeedLines.tsx` (warp lines), `Gates.tsx` (GLSL energy current, electric sparks, shockwave disc).
+- **Performance:** no object allocation in frame loops (cached vectors/colors, struct-of-arrays pools, a dead particle = scale 0), `dpr={[1, 1.5]}`, a single shadow-casting light (1024²), shader pre-compilation at startup, the victory light stays in the scene (so that a change in the light count doesn't recompile every shader).
 
-## Ses Motoru (prosedürel, dosyasız)
+## Sound Engine (procedural, no files)
 
-`src/lib/audio.ts` — tüm sesler Web Audio API ile sentezlenir (osilatör, BiquadFilter, beyaz/pembe gürültü). Çıkış zinciri: glue kompresör → limiter (−3 dB) → mute → ana ses.
+`src/lib/audio.ts`: every sound is synthesized with the Web Audio API (oscillators, BiquadFilter, white/pink noise). Output chain: glue compressor → limiter (−3 dB) → mute → master volume.
 
-- Bekleme modu: 4 sn'de bir nefes alan sub-bass + kristal sonar ping (Admin'den açılıp kapatılır)
-- Geri sayım 220/330/440 Hz darbeler; ATEŞLE: pembe gürültü kükremesi + sub-bass düşüşü
-- Motor: itki ve irtifa ile açılan low-pass filtre; hedefe yaklaşırken hızlanan radar kilit tıkırtısı
-- Vuruş: durak başına pentatonik tırmanış C4 D4 E4 G4 A4 C5 D5, zirvede C6 akoru
-- Yanma: güç kesilme (pitch drop) + paraşüt açılışında hava "puf"u
-- Ödül: 3 notalı kutlama; PS5 zirvesi: polifonik synth fanfarı + havai fişek çatırtıları
-- Admin → Genel & Kurallar → Ses: ana ses %0–100, bekleme sesi aç/kapa, test butonları
+- Attract mode: a sub-bass that breathes every 4 s + a crystal sonar ping (can be turned on/off in Admin)
+- Countdown pulses at 220/330/440 Hz; FIRE: a pink-noise roar + a sub-bass drop
+- Engine: a low-pass filter that opens with thrust and altitude; a radar lock ticking that speeds up near the target
+- Hit: a pentatonic climb per stage C4 D4 E4 G4 A4 C5 D5, a C6 chord at the summit
+- Burn: a power cut (pitch drop) + an air "puff" when the parachute opens
+- Prize: a 3-note celebration; PS5 summit: a polyphonic synth fanfare + firework crackles
+- Admin → Genel & Kurallar → Ses: master volume 0–100%, attract sound on/off, test buttons
 
 ## Game Feel & Juice
 
-- **Hit-Stop:** isabette 35 ms hareket dondurma (yalnız parlama + halka dalgası sürer), ardından roket ileri fırlar. Motor zamanlaması etkilenmez.
-- **İsabet kalitesi (yalnız geri bildirim):** iç %25 MÜKEMMEL (altın kıvılcım, güçlü kamera darbesi) · orta HARİKA (yeşil şok dalgası) · dış %10 KIL PAYI / SON ANDA (turuncu).
-- **Geç basma toleransı:** Admin → Genel → "Geç basma toleransı" (varsayılan 18 ms, 0 = kapalı). Durak toleransının %25'ini asla aşmaz (PS5 ±12 ms → en fazla 3 ms); stok/limit engeli ve kazanma oranı müdahalesi olan duraklarda hiç uygulanmaz.
-- **Çift basma kilidi:** kabul edilen basıştan sonraki 180 ms içindeki basışlar yok sayılır (Mod B'de "devam"ın ardından kazara ikinci basış durağı yakmaz).
-- **Tempo:** Durak 4–6 odak vinyeti + sıkılaşan gerilim sesi · Durak 7–8 kalp atışı kamera nabzı + altın bloom parlamaları.
-- **Arayüz:** ekran kenarı enerji darbesi (120 ms), sağda büyüyen kombo rozeti (x2 … x8 ZİRVE!), yaylı ekran geçişleri.
+- **Hit-stop:** a 35 ms motion freeze on a hit (only the flash + ring wave continue), then the rocket shoots forward. Engine timing isn't affected.
+- **Hit quality (feedback only):** inner 25% MÜKEMMEL / perfect (gold sparks, strong camera punch) · middle HARİKA / great (green shockwave) · outer 10% KIL PAYI / SON ANDA / close call (orange).
+- **Late-press tolerance:** Admin → Genel → "Geç basma toleransı" (late-press tolerance, default 18 ms, 0 = off). It never exceeds 25% of the stage tolerance (PS5 ±12 ms → at most 3 ms), and it is never applied on stages with a stock/limit block or a win-rate intervention.
+- **Double-press lock:** presses within 180 ms after an accepted press are ignored (in Mode B an accidental second press after "continue" doesn't burn the stage).
+- **Tempo:** stages 4–6 add a focus vignette + a tightening tension sound · stages 7–8 add a heartbeat camera pulse + golden bloom flares.
+- **Interface:** a screen-edge energy pulse (120 ms), a growing combo badge on the right (x2 … x8 ZİRVE! / summit!), springy screen transitions.
 
-## Oyun Ekonomisi & Denge (Admin → Ekonomi & Denge)
+## Game Economy & Balance (Admin → Ekonomi & Denge)
 
-- **Hazır senaryolar:** Mod 1 Kontrollü · Mod 2 Dengeli (önerilen, yeni kurulum varsayılanı) · Mod 3 Happy Hour. Yalnızca hız / tolerans / kazanma oranı / büyük ödül kilidini değiştirir; stok, ödül adları ve limitler korunur.
-- **Tahmini başarı:** her durak için geçme ve kümülatif ulaşma olasılığı, 100 oyunda beklenen ödül, "stok ≈ kaç oyuna yeter" ve kayıtlardan ölçülen gerçek geçme oranı (`src/lib/economy.ts`).
-  - Dengeli eğri tahmini ulaşma: D2 %93 · D5 %46 · D8 ≈ %1.2 (kalabalık modeli: %30 acemi / %50 ortalama / %20 usta).
-- **Stok bitince:** TÜKENDİ (geçilemez) · A: alt durağın ödülü · B: yedek / sürpriz ödül havuzu (havuz bitince alt durak).
-- **Büyük ödül zaman kilidi:** Durak 7/8 kazanıldıktan sonra X dk o durağın penceresi kapanır; kulede 🔒 süre görünür.
-- **Turbo Boost (2+ stamp):** ilk 2 durakta +%20 hedef penceresi. Seçim: oyuncu ekranı (← →) veya görevli tuşu.
+- **Preset scenarios:** Mode 1 Controlled · Mode 2 Balanced (recommended, the default for new installs) · Mode 3 Happy Hour. They change only speed / tolerance / win rate / the big-prize lock; stock, prize names and limits are kept.
+- **Estimated success:** for each stage, the pass probability and the cumulative chance of reaching it, the expected prizes per 100 games, "the stock lasts about how many games", and the real pass rate measured from the logs (`src/lib/economy.ts`).
+  - Estimated reach on the balanced curve: S2 93% · S5 46% · S8 ≈ 1.2% (crowd model: 30% beginner / 50% average / 20% expert).
+- **When stock runs out:** TÜKENDİ / sold out (can't be passed) · A: the prize of the stage below · B: a backup / surprise prize pool (when the pool runs out, the stage below).
+- **Big-prize time lock:** after stage 7/8 is won, that stage's window closes for X minutes; the tower shows 🔒 and the time.
+- **Turbo Boost (2+ stamps):** a +20% target window on the first 2 stages. Chosen on the player screen (← →) or with the staff key.
 
-## Etkinlik Şovu: Attract Mode & Şampiyon Ekranı
+## Event Show: Attract Mode & Champion Screen
 
-**Attract Mode (otomatik demo uçuşu).** Bekleme ekranına geçildikten 3 sn sonra roket otopilotla 8 durağı tırmanır: isabet partikülleri, sinematik yan kamera açıları, zirve şovu; sonra rampaya döner ve döngü tekrarlar. Demo **sessizdir**, stok düşmez, log yazılmaz, hak tüketmez. Üstte nefes alan çağrı katmanı: *SPACE TUŞUNA BAS VE FIRLAT!* + *ZİRVEDE {8. durak ödülü} VAR • ŞANSINI DENE!*. Oyuncu SPACE'e bastığı anda demo sahneden silinir ve gerçek oyun Durak 1'den başlar. Yönetici paneli açıkken demo durur.
+**Attract mode (automatic demo flight).** 3 s after the attract screen opens, the rocket climbs the 8 stages on autopilot: hit particles, cinematic side camera angles, the summit show; then it returns to the pad and the loop repeats. The demo is **silent**, uses no stock, writes no logs and uses no credits. On top, a breathing call-to-action layer: *SPACE TUŞUNA BAS VE FIRLAT!* (press SPACE and launch!) + *ZİRVEDE {stage 8 prize} VAR • ŞANSINI DENE!* (the summit holds {prize}, try your luck!). The moment the player presses SPACE, the demo leaves the scene and the real game starts from stage 1. The demo stops while the admin panel is open.
 
-**Şampiyon Kutlama & Fotoğraf Ekranı.** Büyük ödül kazanılınca (varsayılan: Durak 7 ve 8) standart sonuç kartı yerine açılır: *👑 INDIE CORE ŞAMPİYONU!* + ödül + tarih/saat + ödül kodu; 3D sahnede altın hale, konfeti yağmuru ve havai fişekler, zafer fanfarı.
-- **Otomatik sıfırlama yok**; SPACE/Enter da kapatmaz. Ekran görevli onayına kadar sabit kalır.
-- Sağ alttaki **"GÖREVLİ ONAYI: YENİ OYUNCUYA GEÇ"** → yönetici PIN'i veya **3 sn basılı tutma** → bekleme ekranı.
-- Ayar: Admin → Genel & Kurallar → *Şampiyon kutlama ekranı*: **Durak 7 ve 8 / Sadece Durak 8 / Kapalı**. Yedek/sürpriz havuz ödülleri şampiyon ekranı açmaz.
+**Champion celebration & photo screen.** When a big prize is won (default: stages 7 and 8), it opens instead of the standard result card: *👑 INDIE CORE ŞAMPİYONU!* (Indie Core champion!) + the prize + date/time + a prize code; in the 3D scene a golden halo, confetti rain and fireworks, and a victory fanfare.
+- **No automatic reset**; SPACE/Enter don't close it either. The screen stays until staff approve.
+- **"GÖREVLİ ONAYI: YENİ OYUNCUYA GEÇ"** (staff approval: next player) at the bottom right → admin PIN or a **3 s hold** → attract screen.
+- Setting: Admin → Genel & Kurallar → *Şampiyon kutlama ekranı* (champion celebration screen): **Stages 7 and 8 / Stage 8 only / Off**. Backup/surprise pool prizes don't open the champion screen.
 
-## HUD Düzeni (1920×1080)
+## HUD Layout (1920×1080)
 
-- **Sol:** 3D kabartmalı logo butonu, 3 adımlı "Nasıl Oynanır", Son Kazananlar akışı.
-- **Orta:** Durak hapı, geri sayım, zıplayan TAM İSABET/HARİKA/SÜPER yazıları, "ŞİMDİ BAS" göstergesi, dev SPACEBAR tuşu.
-- **Sağ:** 8 ödül kartı, stok hapları, irtifa rayı, altın PS5 kartı.
+- **Left:** a 3D embossed logo button, a 3-step "Nasıl Oynanır" (how to play), the Recent Winners feed.
+- **Center:** the stage pill, countdown, bouncing TAM İSABET / HARİKA / SÜPER (bullseye / great / super) texts, the "ŞİMDİ BAS" (press now) indicator, a giant SPACEBAR key.
+- **Right:** 8 prize cards, stock pills, an altitude rail, the golden PS5 card.
 
-Fontlar (Fredoka + Rubik) `@fontsource` ile yerel paketlenir; Türkçe karakterler (latin-ext) dahildir.
+The fonts (Fredoka + Rubik) are bundled locally with `@fontsource`, including Turkish characters (latin-ext).
 
-## Kısayollar
+## Shortcuts
 
-| Kısayol | İşlev |
+| Shortcut | Function |
 |---|---|
-| `SPACE` | Oyunu başlat / ateşle / (Mod B) devam et |
-| `Ctrl + Shift + A` | Gizli yönetici paneli (PIN ister) |
-| Sağ üst köşeye 2 sn içinde 5 tık | Yönetici paneli (dokunmatik/fare) |
-| `Ctrl + Shift + Q` (veya X) | Uygulamadan / kiosk'tan çıkış (PIN + onay) |
-| `Ctrl + Shift + Enter` | Görevli onayı: +1 oyun hakkı ("Görevli onayı" açıksa) |
-| `Ctrl + Shift + T` | Görevli: sonraki oyun Turbo Boost (2+ stamp; stamp modu "Görevli verir") |
-| `M` | Sesi anında kapat / aç (sol alt köşede durum ikonu) |
-| `Esc` | **Duraklatma menüsü** (her ekranda, demo uçuşu dahil): Oyuna Dön · Ses Aç/Kapat · Ayarlar (PIN) · Oyundan Çık (PIN). Menü açıkken oyun/demo donar; tekrar Esc ile devam. Yönetici panelinde Esc paneli kapatıp menüye döner. |
+| `SPACE` | Start the game / fire / (Mode B) continue |
+| `Ctrl + Shift + A` | Hidden admin panel (asks for the PIN) |
+| 5 clicks in the top-right corner within 2 s | Admin panel (touch/mouse) |
+| `Ctrl + Shift + Q` (or X) | Exit the app / kiosk (PIN + confirmation) |
+| `Ctrl + Shift + Enter` | Staff approval: +1 play credit (when "Görevli onayı" is on) |
+| `Ctrl + Shift + T` | Staff: next game gets Turbo Boost (2+ stamps; stamp mode "Görevli verir") |
+| `M` | Mute / unmute instantly (status icon in the bottom-left corner) |
+| `Esc` | **Pause menu** (on every screen, including the demo flight): Oyuna Dön · Ses Aç/Kapat · Ayarlar (PIN) · Oyundan Çık (PIN). While the menu is open the game/demo freezes; Esc again to continue. In the admin panel, Esc closes the panel and returns to the menu. |
 
-Yönetici PIN'i **sabittir: 7921**. Tüm PIN noktaları (Ayarlar / admin paneli, Oyundan Çık ve `Ctrl + Shift + Q`, şampiyon ekranı görevli onayı) tek bir merkezi sabiti kullanır: `src/lib/defaults.ts` → `ADMIN_PIN`. Panelde PIN değiştirme seçeneği yoktur; JSON yedekten geri yükleme ve "Fabrika Ayarına Döndür" PIN'i değiştiremez (her yüklemede sabite eşitlenir). `npm run ship`, PIN 7921 değilse yayın yapmaz.
+The admin PIN is **fixed: 7921**. Every PIN point (Settings / admin panel, Oyundan Çık and `Ctrl + Shift + Q`, the champion screen's staff approval) uses a single central constant: `src/lib/defaults.ts` → `ADMIN_PIN`. The panel has no option to change the PIN; restoring a JSON backup and "Fabrika Ayarına Döndür" (factory reset) can't change it (it is reset to the constant on every load). `npm run ship` refuses to publish if the PIN isn't 7921.
 
-## Mekanik
+## Mechanics
 
-- Roket her durak çizgisine `Hız (ms)` sürede ulaşır. Çizgiye tam ulaşma anından `± Tolerans (ms)` içinde SPACE'e basmak başarılı sayılır; ekrandaki hedef bölgesi tam olarak bu pencereye göre çizilir.
-- **Kazanma %** < 100 ise, zar tutmadığında gerçek pencere görünen bölgenin içinde %20'ye daraltılıp bir kenara kaydırılır (micro-slip).
-- **Stok 0** veya **günlük/saatlik limit dolu** ise: "TÜKENDİ · Geçilemez" modunda pencere tamamen kapanır; "Alt Ödüle Düş" modunda durak geçilebilir, ödül stokta olan bir alt durağa düşer.
-- **Mod A (Güvenli):** Yanınca son geçilen durağın ödülü. **Mod B (Risk):** Her duraktan sonra SPACE = devam, beklerse ödülü alır; yanarsa yalnızca 1. durak teselli ödülü.
+- The rocket reaches each stage line in `Speed (ms)`. Pressing SPACE within `± Tolerance (ms)` of the exact moment it reaches the line counts as a success; the target zone on screen is drawn exactly from this window.
+- If **Win %** is below 100 and the roll fails, the real window shrinks to 20% inside the visible zone and shifts to one edge (micro-slip).
+- If **stock is 0** or the **daily/hourly limit is reached**: in "TÜKENDİ · Geçilemez" (sold out, can't pass) mode the window closes completely; in "Alt Ödüle Düş" (fall back to a lower prize) mode the stage can be passed, and the prize drops to a lower stage that has stock.
+- **Mode A (Safe):** on a burn, the prize of the last passed stage. **Mode B (Risk):** after each stage, SPACE = continue, waiting takes the prize; on a burn, only the stage-1 consolation prize.
 
-## Veri
+## Data
 
-Ayarlar, stoklar ve oyun geçmişi tarayıcının LocalStorage'ında tutulur (aynı bilgisayar + aynı tarayıcı profili). Panel → İstatistik & Log'dan CSV/JSON dışa aktarılabilir. Etkinlik sonunda yedek almayı unutmayın.
+Settings, stock and game history are kept in the browser's LocalStorage (same computer + same browser profile); the desktop app keeps them in `%APPDATA%\Indie Core Launchpad`. They can be exported as CSV/JSON from Panel → İstatistik & Log (statistics & log). Don't forget to take a backup at the end of the event.
 
-## Yapı
+## Structure
 
 ```
+electron/             Desktop app: main process (kiosk window, updates, PIN exit), preload bridge
 src/
-  game/engine.ts      Canvas oyun döngüsü, zamanlama, partiküller
-  game/rocket.ts      Vektör roket çizimi
-  game/runtime.ts     Micro-slip/stok mantığı, ödül çözümleme
-  lib/audio.ts        Web Audio sentez sesleri
-  lib/store.ts        LocalStorage, limitler, CSV/JSON export
-  lib/defaults.ts     Varsayılan 8 durak ve ayarlar
-  components/         Attract, Oyun, Sonuç, Pilot kaydı, PIN, Admin paneli
+  game/engine.ts      Game loop, phases and timing (draws nothing)
+  game/runtime.ts     Micro-slip/stock logic, prize resolution
+  game/demo.ts        Attract-mode autopilot flight
+  three/              Real-time 3D scene (React Three Fiber)
+  lib/audio.ts        Web Audio synthesized sounds
+  lib/store.ts        LocalStorage, limits, CSV/JSON export
+  lib/defaults.ts     Default 8 stages, settings and the admin PIN
+  components/         Attract, game, result, player sign-up, PIN, admin panel
+scripts/release.mjs   One-command release (npm run ship)
 ```
