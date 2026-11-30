@@ -171,7 +171,9 @@ ok(`chore(release): v${next} · tag v${next} → origin`);
 step(`GitHub Release oluşturuluyor (${REPO})`);
 const changes = prevTag ? tryRun('git', ['log', `${prevTag}..HEAD~1`, '--pretty=format:- %s']) : '';
 const notes = `Indie Core Launchpad v${next}\n\n${changes || '- İyileştirmeler ve düzeltmeler'}\n\nKurulu kiosklar bu sürümü otomatik güncelleme ile alır (Ayarlar → Sistem → Güncellemeleri Denetle). Yeni kurulum: IndieCore-Launchpad-Setup-${next}.exe`;
-const r = spawnSync(GH, ['release', 'create', `v${next}`, '--repo', REPO, '--verify-tag', '--latest', '--title', `Indie Core Launchpad v${next}`, '--notes', notes, ...files], { stdio: 'inherit' });
+// güvenlik: notlar commit başlıklarından üretilir; PIN'e denk gelen 4 haneli sayı varsa (özetiyle tespit edilir) maskelenir
+const safeNotes = notes.replace(/\b\d{4}\b/g, (m) => (createHash('sha256').update(m).digest('hex') === FIXED_PIN_SHA256 ? '****' : m));
+const r = spawnSync(GH, ['release', 'create', `v${next}`, '--repo', REPO, '--verify-tag', '--latest', '--title', `Indie Core Launchpad v${next}`, '--notes', safeNotes, ...files], { stdio: 'inherit' });
 if (r.status !== 0) fail('gh release create başarısız.', `Dosyalar hazır; tekrar: gh release create v${next} --repo ${REPO} --verify-tag ${files.join(' ')}`);
 
 // ── 7) yayını doğrula (GitHub önbelleği ~1 dk sürebilir) ───────────────────
