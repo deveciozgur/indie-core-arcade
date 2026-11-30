@@ -15,8 +15,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { autoUpdater } = require('electron-updater');
 
-// Yönetici PIN'i (sunucu tarafı doğrulama). Kaynak kodda tutulmaz: derlemede .env.local → ICLP_ADMIN_PIN değerinden
-// dist/admin-pin.json üretilir (vite.config.ts); geliştirmede electron/dev.mjs ortam değişkeniyle geçirir.
+// Yönetici PIN'i (sunucu tarafı doğrulama) — sabit 7921. Tek kaynak src/lib/defaults.ts → ADMIN_PIN; derlemede bu sabitten
+// dist/admin-pin.json üretilir (vite.config.ts). Geliştirmede (dist yokken) electron/dev.mjs aynı sabiti ortam değişkeniyle geçirir.
 // Okunamazsa boş kalır ve PIN'li çıkış reddedilir (kiosk açık kalır, güvenli taraf).
 function readAdminPin() {
   try {
@@ -25,7 +25,8 @@ function readAdminPin() {
   } catch {
     /* geliştirme modunda dist yok */
   }
-  const env = process.env.ICLP_ADMIN_PIN ?? '';
+  // yalnızca geliştirme modunda (electron:dev); paketlenmiş uygulamada ortam değişkeni PIN'i değiştiremez
+  const env = process.env.ELECTRON_DEV_URL ? (process.env.ICLP_ADMIN_PIN ?? '') : '';
   return /^\d{4}$/.test(env) ? env : '';
 }
 const ADMIN_PIN = readAdminPin();

@@ -8,7 +8,7 @@ release
 tsconfig.tsbuildinfo
 *.log
 .claude/settings.local.json
-# yönetici PIN'i ve diğer yerel ayarlar (repo herkese açık)
+# yerel ortam dosyaları
 .env
 .env.local
 .env.*.local

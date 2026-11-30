@@ -1,10 +1,13 @@
 import type { Settings, StageConfig } from './types';
 
 /**
- * Yönetici PIN'i (4 hane). Kaynak kodda tutulmaz: derleme sırasında `.env.local` → `ICLP_ADMIN_PIN` değerinden gelir
- * (vite.config.ts → define). localStorage'da / yedekte farklı bir değer olsa bile her yüklemede bu değere eşitlenir.
+ * Yönetici PIN'i — KURAL: her zaman 7921, sabittir ve değiştirilmez.
+ * Tüm PIN noktalarının TEK kaynağı: Ayarlar (admin paneli), Oyundan Çık / Ctrl+Shift+Q, şampiyon ekranı görevli onayı,
+ * Chrome-kiosk çıkış uç noktası (kiosk-exit-plugin) ve Electron ana süreci (derlemede bu sabitten dist/admin-pin.json üretilir).
+ * Panelde PIN değiştirme seçeneği yoktur; localStorage'daki, yedekten gelen ya da fabrika ayarına dönen değer
+ * her yüklemede bu sabite eşitlenir (store.ts → mergeSettings / resetSettings).
  */
-export const ADMIN_PIN: string = __ADMIN_PIN__;
+export const ADMIN_PIN = '7921';
 
 /** Rozet metinleri değiştiğinde artırılır → eski kayıtlı başlık/alt başlık/alan adı/sağ yazı bir kez yeni varsayılanlarla değiştirilir */
 export const BRANDING_VERSION = 2;
