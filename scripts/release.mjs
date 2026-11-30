@@ -40,7 +40,17 @@ const tryRun = (cmd, args) => {
     return null;
   }
 };
-const npm = (args) => spawnSync('npm', args, { stdio: 'inherit', shell: true }).status === 0;
+// npm çağrısı kabuk (shell) olmadan: `npm run ship` ile çalışırken npm kendi yolunu npm_execpath ile verir → node ile
+// doğrudan çalıştırılır (DEP0190 uyarısı yok, argümanlar kabukta yorumlanmaz). Betik doğrudan `node scripts/release.mjs`
+// ile çalıştırılırsa yalnızca doğrulanmış, boşluksuz argümanlar tek bir komut satırı olarak kabuğa verilir.
+const npm = (args) => {
+  const execPath = process.env.npm_execpath;
+  if (execPath && /\.(c?js|mjs)$/i.test(execPath)) {
+    return spawnSync(process.execPath, [execPath, ...args], { stdio: 'inherit' }).status === 0;
+  }
+  if (!args.every((a) => /^[\w.:@=-]+$/.test(a))) fail(`Güvensiz npm argümanı: ${args.join(' ')}`);
+  return spawnSync(`npm ${args.join(' ')}`, { stdio: 'inherit', shell: true }).status === 0;
+};
 
 // ── argümanlar ─────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2);
