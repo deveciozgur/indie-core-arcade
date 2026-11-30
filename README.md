@@ -8,7 +8,7 @@ Bu depo hem oyunun kaynak kodunu hem de Windows kurulum paketlerini ve otomatik 
 
 1. [Releases](../../releases/latest) sayfasından `IndieCore-Launchpad-Setup-<sürüm>.exe` dosyasını indirin (ya da `npm run build:win` ile `release\` klasöründe üretin), kiosk bilgisayarına kopyalayın ve çalıştırın (SmartScreen uyarısında *Ek bilgi → Yine de çalıştır*). Node.js, terminal veya tarayıcı gerekmez.
 2. Kurulum sihirbazı: klasör seçilebilir, masaüstü + Başlat menüsü kısayolu (**Indie Core Launchpad**) oluşturulur, bitişte **"Indie Core Launchpad'i Şimdi Çalıştır"** işaretli gelir.
-3. Masaüstü ikonuna çift tık → oyun doğrudan tam ekran kiosk olarak açılır (çerçevesiz, her zaman üstte, ekran uyumaz).
+3. Masaüstü ikonuna çift tık → oyun doğrudan tam ekran açılır (çerçevesiz, ekran uyumaz). Görevliler **Alt+Tab** veya **Win** tuşuyla diğer pencerelere geçebilir; oyuna dönünce tam ekran ve tuşlar kendiliğinden geri gelir.
 4. **Çıkış:** `Ctrl + Shift + Q` → yönetici PIN'i → "Evet, Kapat" veya Admin → Sistem → **"Uygulamadan Çık (Masaüstüne Dön)"**. Alt+F4, Ctrl+W, F5, F11, F12 çalışmaz.
 5. **Veriler** (stok, ayarlar, loglar): `%APPDATA%\Indie Core Launchpad` — yeniden başlatma, güncelleme ve kaldırma verileri silmez. Chrome kiosk sürümünden geçerken: eski sürümde Admin → Sistem → **Yedek İndir**, masaüstü uygulamasında **Yedekten Geri Yükle**.
 6. Kaldırma: Ayarlar → Uygulamalar → Indie Core Launchpad → Kaldır.

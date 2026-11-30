@@ -3,7 +3,9 @@
  *
  * - Üretim: derlenmiş dist/index.html yerel dosyadan yüklenir (sunucu yok, internet yok, sıfır gecikme).
  * - Geliştirme: `npm run electron:dev` → Vite dev sunucusu (ELECTRON_DEV_URL), pencereli + DevTools.
- * - Gerçek kiosk penceresi: tam ekran, çerçevesiz, her zaman üstte; Alt+F4 / Ctrl+W ile kapanmaz.
+ * - Kiosk penceresi: tam ekran + çerçevesiz (işletim sistemi kiosk modu ve "her zaman üstte" YOK → görevliler
+ *   Alt+Tab / Win tuşu ile diğer pencerelere geçebilir; oyuna dönünce tam ekran ve klavye odağı geri gelir).
+ *   Alt+F4 / Ctrl+W ile kapanmaz.
  * - Çıkış yalnızca oyun içinden: Admin → Sistem → "Uygulamadan Çık" veya Ctrl+Shift+Q (+ yönetici PIN'i).
  * - Veriler (stok, ayarlar, loglar) localStorage → Electron userData klasöründe kalıcıdır
  *   (%APPDATA%\Indie Core Launchpad). Güncelleme / kaldırma verileri silmez.
@@ -165,10 +167,18 @@ function snapToPrimary(reason) {
   const p = primaryBounds();
   if (b.x === p.x && b.y === p.y && b.width === p.width && b.height === p.height) return; // zaten doğru yerde: dokunma (titreme yok)
   appLog(`ekran değişti (${reason}) → ana monitöre taşınıyor`);
-  win.setKiosk(false);
+  win.setFullScreen(false);
   win.setBounds(primaryBounds());
-  win.setKiosk(true);
-  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setFullScreen(true);
+}
+
+/** Alt+Tab / görev çubuğu ile oyuna dönüldüğünde: tam ekran + klavye odağı (ESC, SPACE, Ctrl+Shift+A/Q) geri gelsin */
+function restoreKioskView(reason) {
+  if (!win || win.isDestroyed() || !kiosk) return;
+  if (win.isMinimized()) win.restore();
+  if (!win.isFullScreen()) win.setFullScreen(true);
+  win.webContents.focus();
+  appLog(`odak geri geldi (${reason}) tamEkran=${win.isFullScreen()}`);
 }
 
 function createWindow() {
@@ -180,11 +190,12 @@ function createWindow() {
     height: kiosk ? pb.height : 1080,
     show: false, // beyaz parlama yok: ilk kare hazır olunca gösterilir
     backgroundColor: '#070913',
-    kiosk,
+    // Windows'ta kiosk:true ve alwaysOnTop Alt+Tab / Win tuşunu fiilen kilitler → yalnızca tam ekran + çerçevesiz
+    kiosk: false,
     fullscreen: kiosk,
     frame: !kiosk,
     autoHideMenuBar: true,
-    alwaysOnTop: kiosk,
+    alwaysOnTop: false,
     title: 'Indie Core Launchpad',
     // paketli uygulamada simge .exe'nin içindedir; geliştirmede build/icon.ico
     ...(isDev ? { icon: path.join(__dirname, '..', 'build', 'icon.ico') } : {}),
@@ -200,7 +211,11 @@ function createWindow() {
     },
   });
 
-  if (kiosk) win.setAlwaysOnTop(true, 'screen-saver');
+  // Alt+Tab ile başka pencereye geçilince oyun arka planda bozulmadan sürer (backgroundThrottling:false);
+  // tekrar öne gelince tam ekran ve klavye odağı otomatik geri yüklenir
+  win.on('blur', () => appLog('odak başka pencereye geçti (Alt+Tab / Win)'));
+  win.on('focus', () => restoreKioskView('focus'));
+  win.on('restore', () => restoreKioskView('restore'));
 
   win.once('ready-to-show', () => {
     appLog('pencere hazır');
