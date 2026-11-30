@@ -17,7 +17,8 @@
     "electron:dev": "node electron/dev.mjs",
     "electron:preview": "npm run build && electron .",
     "build:win": "npm run build && electron-builder --win nsis --x64 --publish never",
-    "release:win": "npm run build && electron-builder --win nsis --x64 --publish always"
+    "release:win": "npm run build && electron-builder --win nsis --x64 --publish always",
+    "ship": "node scripts/release.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

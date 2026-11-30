@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+/**
+ * INDIE CORE LAUNCHPAD — tek komutluk yayın (OTA release)
+ *
+ *   npm run ship                 → patch +1   (1.1.7 → 1.1.8)
+ *   npm run ship -- --minor      → minor +1   (1.1.7 → 1.2.0)
+ *   npm run ship -- --major      → major +1   (1.1.7 → 2.0.0)
+ *   npm run ship -- 1.3.0        → belirli sürüm
+ *   npm run ship -- --dry-run    → hiçbir şeyi değiştirmeden planı göster
+ *
+ * Adımlar: ön kontroller → sürümü yükselt → npm run build:win → dosyaları doğrula
+ *          → commit "chore(release): vX.Y.Z" + tag → push → gh release create (Latest) → yayını doğrula
+ * Derleme başarısız olursa package.json geri alınır; commit / tag / push yapılmaz.
+ * Kurulu kiosklar yeni sürümü electron-updater ile bulur (açılıştan 3 sn sonra, 4 saatte bir veya "Güncellemeleri Denetle").
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+process.chdir(ROOT);
+
+const C = { r: '\x1b[31m', g: '\x1b[32m', y: '\x1b[33m', c: '\x1b[36m', b: '\x1b[1m', x: '\x1b[0m' };
+const step = (s) => console.log(`\n${C.c}${C.b}▶ ${s}${C.x}`);
+const ok = (s) => console.log(`${C.g}  ✓ ${s}${C.x}`);
+const fail = (s, hint) => {
+  console.error(`\n${C.r}${C.b}✗ ${s}${C.x}`);
+  if (hint) console.error(`${C.y}  → ${hint}${C.x}`);
+  process.exit(1);
+};
+
+const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
+const tryRun = (cmd, args) => {
+  try {
+    return run(cmd, args);
+  } catch {
+    return null;
+  }
+};
+const npm = (args) => spawnSync('npm', args, { stdio: 'inherit', shell: true }).status === 0;
+
+// ── argümanlar ─────────────────────────────────────────────────────────────
+const argv = process.argv.slice(2);
+const dryRun = argv.includes('--dry-run');
+const bump = argv.includes('--major') ? 'major' : argv.includes('--minor') ? 'minor' : 'patch';
+const explicit = argv.find((a) => /^\d+\.\d+\.\d+$/.test(a));
+
+const parse = (v) => String(v).replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
+const cmp = (a, b) => {
+  const [x, y] = [parse(a), parse(b)];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+};
+const inc = (v, kind) => {
+  const [M, m, p] = parse(v);
+  return kind === 'major' ? `${M + 1}.0.0` : kind === 'minor' ? `${M}.${m + 1}.0` : `${M}.${m}.${p + 1}`;
+};
+
+const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+const pub = [].concat(pkg.build?.publish ?? [])[0] ?? {};
+const REPO = `${pub.owner}/${pub.repo}`;
+if (!pub.owner || !pub.repo) fail('package.json → build.publish içinde owner/repo yok.');
+
+// ── 1) ön kontroller ───────────────────────────────────────────────────────
+step('Ön kontroller');
+
+const GH = ['gh', 'C:\\Program Files\\GitHub CLI\\gh.exe'].find((g) => tryRun(g, ['--version']) !== null);
+if (!GH) fail('GitHub CLI (gh) bulunamadı.', 'winget install --id GitHub.cli');
+if (tryRun(GH, ['auth', 'status']) === null && !process.env.GH_TOKEN) {
+  fail('GitHub CLI oturumu yok.', 'gh auth login --hostname github.com --web --scopes repo   (sonra tekrar: npm run ship)');
+}
+ok(`GitHub CLI oturumu açık → ${REPO}`);
+
+const branch = run('git', ['branch', '--show-current']);
+if (branch !== 'main') fail(`Yayın yalnızca main dalından yapılır (şu an: ${branch}).`, 'git checkout main');
+if (run('git', ['status', '--porcelain'])) {
+  if (!dryRun) fail('Kaydedilmemiş değişiklikler var.', 'Önce commit edin ya da geri alın: git status');
+  console.log(`${C.y}  ! Kaydedilmemiş değişiklikler var (gerçek yayında bu adımda durulur).${C.x}`);
+}
+tryRun('git', ['fetch', '--quiet', '--tags', 'origin']);
+const behind = parseInt(tryRun('git', ['rev-list', '--count', 'HEAD..origin/main']) ?? '0', 10);
+if (behind > 0) fail(`Yerel main, origin/main'in ${behind} commit gerisinde.`, 'git pull --ff-only');
+ok('main dalı temiz ve güncel');
+
+const envFile = ['.env.local', '.env'].find((f) => existsSync(f));
+const hasPin = envFile && /^\s*ICLP_ADMIN_PIN\s*=\s*\d{4}\s*$/m.test(readFileSync(envFile, 'utf8'));
+if (!hasPin) fail('Yönetici PIN\'i tanımlı değil.', '.env.example dosyasını .env.local olarak kopyalayıp ICLP_ADMIN_PIN=<4 hane> yazın');
+ok('Yönetici PIN\'i .env.local içinde tanımlı (değer gösterilmez)');
+
+// ── 2) yeni sürüm ──────────────────────────────────────────────────────────
+// taban = en son YAYINLANAN sürüm (GitHub Release veya yerel etiket) → aynı sürüm iki kez yayınlanmaz.
+// package.json elle önceden yükseltilmişse (henüz yayınlanmamış) ve otomatik artış onu geçmiyorsa o sürüm kullanılır.
+const latestRelease = tryRun(GH, ['release', 'view', '--repo', REPO, '--json', 'tagName', '--jq', '.tagName']);
+const localTags = (tryRun('git', ['tag', '--list', 'v*']) ?? '').split(/\s+/).filter(Boolean);
+const base = [latestRelease, ...localTags, '0.0.0'].filter(Boolean).reduce((a, b) => (cmp(a, b) >= 0 ? a : b)).replace(/^v/, '');
+let next = explicit ?? inc(base, bump);
+if (!explicit && cmp(pkg.version, next) > 0) next = pkg.version.replace(/^v/, '');
+if (cmp(next, base) <= 0) fail(`Yeni sürüm (${next}) son yayından (${base}) büyük olmalı.`);
+if (cmp(next, pkg.version) < 0) fail(`Yeni sürüm (${next}) package.json'daki sürümden (${pkg.version}) küçük olamaz.`);
+if (localTags.includes(`v${next}`)) fail(`v${next} etiketi zaten var.`);
+ok(`Sürüm: ${pkg.version} (package.json) · son yayın: ${latestRelease ?? 'yok'} → ${C.b}v${next}${C.x}${C.g}`);
+
+if (dryRun) {
+  console.log(`\n${C.y}Deneme modu (--dry-run): hiçbir dosya değişmedi, hiçbir şey yayınlanmadı.${C.x}`);
+  console.log(`Plan: package.json → ${next} · npm run build:win · commit "chore(release): v${next}" · tag v${next} · push · gh release create v${next} → ${REPO}`);
+  process.exit(0);
+}
+
+// ── 3) sürümü yaz + derle ──────────────────────────────────────────────────
+step(`Sürüm ${next} yazılıyor`);
+if (!npm(['version', next, '--no-git-tag-version', '--allow-same-version'])) fail('npm version başarısız.');
+ok('package.json + package-lock.json güncellendi');
+
+step('Windows kurulum paketi derleniyor (npm run build:win)');
+if (!npm(['run', 'build:win'])) {
+  tryRun('git', ['checkout', '--', 'package.json', 'package-lock.json']);
+  fail('Derleme başarısız; sürüm geri alındı. Hiçbir şey commit edilmedi / yayınlanmadı.');
+}
+
+// ── 4) dosyaları doğrula ───────────────────────────────────────────────────
+step('Yayın dosyaları doğrulanıyor');
+const exe = `release/IndieCore-Launchpad-Setup-${next}.exe`;
+const files = [exe, `${exe}.blockmap`, 'release/latest.yml'];
+for (const f of files) if (!existsSync(f)) fail(`Eksik dosya: ${f}`);
+const yml = readFileSync('release/latest.yml', 'utf8');
+const sha = createHash('sha512').update(readFileSync(exe)).digest('base64');
+if (!yml.includes(`version: ${next}`) || !yml.includes(sha)) fail('latest.yml, kurulum dosyasıyla eşleşmiyor.');
+ok(`Setup.exe + .blockmap + latest.yml hazır (sha512 eşleşti)`);
+
+// ── 5) commit + tag + push ─────────────────────────────────────────────────
+step('Commit, etiket ve push');
+const prevTag = latestRelease ?? localTags.sort(cmp).at(-1);
+run('git', ['add', 'package.json', 'package-lock.json']);
+// package.json önceden elle yükseltildiyse değişiklik olmayabilir: yine de sürüm commit'i atılır (geçmiş tutarlı kalsın)
+run('git', ['commit', '--allow-empty', '-m', `chore(release): v${next}`]);
+run('git', ['tag', `v${next}`]);
+try {
+  run('git', ['push', 'origin', 'main']);
+  run('git', ['push', 'origin', `v${next}`]);
+} catch (e) {
+  fail(`Push başarısız: ${e.stderr || e.message}`, `Sorunu giderip elle: git push origin main && git push origin v${next} ; sonra gh release create v${next} ... (dosyalar release/ klasöründe)`);
+}
+ok(`chore(release): v${next} · tag v${next} → origin`);
+
+// ── 6) GitHub Release ──────────────────────────────────────────────────────
+step(`GitHub Release oluşturuluyor (${REPO})`);
+const changes = prevTag ? tryRun('git', ['log', `${prevTag}..HEAD~1`, '--pretty=format:- %s']) : '';
+const notes = `Indie Core Launchpad v${next}\n\n${changes || '- İyileştirmeler ve düzeltmeler'}\n\nKurulu kiosklar bu sürümü otomatik güncelleme ile alır (Ayarlar → Sistem → Güncellemeleri Denetle). Yeni kurulum: IndieCore-Launchpad-Setup-${next}.exe`;
+const r = spawnSync(GH, ['release', 'create', `v${next}`, '--repo', REPO, '--verify-tag', '--latest', '--title', `Indie Core Launchpad v${next}`, '--notes', notes, ...files], { stdio: 'inherit' });
+if (r.status !== 0) fail('gh release create başarısız.', `Dosyalar hazır; tekrar: gh release create v${next} --repo ${REPO} --verify-tag ${files.join(' ')}`);
+
+// ── 7) yayını doğrula (GitHub önbelleği ~1 dk sürebilir) ───────────────────
+step('Yayın doğrulanıyor');
+const url = `https://github.com/${REPO}/releases/tag/v${next}`;
+let live = false;
+for (let i = 0; i < 18 && !live; i++) {
+  try {
+    const res = await fetch(`https://github.com/${REPO}/releases/latest/download/latest.yml?t=${Date.now()}`, { headers: { 'Cache-Control': 'no-cache' } });
+    live = res.ok && (await res.text()).includes(`version: ${next}`);
+  } catch {
+    /* ağ hatası: tekrar dene */
+  }
+  if (!live) await new Promise((res) => setTimeout(res, 5000));
+}
+live ? ok(`Herkese açık latest.yml = ${next} (kiosklar artık görebilir)`) : console.log(`${C.y}  ! latest.yml henüz ${next} göstermiyor (GitHub önbelleği); birkaç dakika içinde güncellenir.${C.x}`);
+
+console.log(`\n${C.g}${C.b}TAMAM: v${next} yayınlandı → ${url}${C.x}`);
+console.log(`Kioskta: Ayarlar (PIN) → Sistem → Güncellemeleri Denetle → "Güncellemeyi Kur ve Yeniden Başlat"`);

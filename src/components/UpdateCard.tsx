@@ -8,7 +8,7 @@ function statusText(s: UpdateStatus | null): { text: string; color: string } {
   if (!s) return { text: 'Durum alınıyor…', color: 'text-white/60' };
   switch (s.state) {
     case 'idle':
-      return { text: 'Henüz denetlenmedi (açılıştan 30 sn sonra ve 4 saatte bir otomatik denetlenir)', color: 'text-white/60' };
+      return { text: 'Henüz denetlenmedi (açılıştan 3 sn sonra ve 4 saatte bir otomatik denetlenir)', color: 'text-white/60' };
     case 'disabled':
       return { text: s.message ?? 'Güncelleme kapalı', color: 'text-white/60' };
     case 'checking':

@@ -119,6 +119,10 @@ function setupUpdater() {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowDowngrade = false;
+  // diferansiyel indirme: .blockmap ile yalnızca değişen bloklar iner (tam ~120 MB kurulum yerine)
+  autoUpdater.disableDifferentialDownload = false;
+  // önbellek yok: "Güncellemeleri Denetle" her zaman GitHub'daki güncel latest.yml / sürüm akışını çeker
+  autoUpdater.requestHeaders = { 'Cache-Control': 'no-cache', Pragma: 'no-cache' };
   autoUpdater.logger = { info: (m) => updateLog(`info ${m}`), warn: (m) => updateLog(`warn ${m}`), error: (m) => updateLog(`error ${m}`), debug: () => {} };
   // servis / test: güncelleme kaynağını geçici olarak başka bir sunucuya yönlendir (örn. yerel ağdaki dosya sunucusu)
   if (process.env.ICLP_UPDATE_URL) autoUpdater.setFeedURL({ provider: 'generic', url: process.env.ICLP_UPDATE_URL });
@@ -137,7 +141,7 @@ function setupUpdater() {
     setUpdateStatus({ state: 'error', message: 'Çevrimdışı veya güncelleme sunucusuna ulaşılamadı' });
   });
 
-  setTimeout(checkForUpdates, 30_000); // açılıştan 30 sn sonra (oyunun ilk yüklemesini yavaşlatmaz)
+  setTimeout(checkForUpdates, 3_000); // açılıştan 3 sn sonra, arka planda sessizce (indirme oyunu yavaşlatmaz)
   setInterval(checkForUpdates, UPDATE_CHECK_EVERY);
 }
 
