@@ -1,0 +1,63 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+"Indie Core Launchpad": a one-button (`SPACE`) vertical rocket timing game for an event lobby kiosk. Players fire at 8 stage lines in turn, and each line awards a physical prize. It runs offline, fullscreen at a fixed 1920×1080, as an Electron desktop app installed with a Setup.exe (primary), or in Chrome kiosk mode via the `START_KIOSK_*` launchers (fallback). The UI text, code comments and README are in **Turkish**. Keep new user-facing strings and comments in Turkish.
+
+## Commands
+
+```bash
+npm install
+npm run dev         # Vite dev server on :5173 (host: true, reachable on LAN)
+npm run typecheck   # tsc -b (strict, noUnusedLocals/Parameters)
+npm run build       # tsc -b && vite build → dist/
+npm run preview     # serve dist/
+npm run electron:dev    # Vite + Electron window (DevTools on)
+npm run build:win       # Setup.exe → release/IndieCore-Launchpad-Setup-<version>.exe (electron-builder NSIS)
+```
+
+**Desktop app (Electron)**: `electron/main.cjs` (kiosk window, key lockdown, `kiosk:quit` IPC re-checks the PIN, `--selftest=<dir>` service test) and `electron/preload.cjs` (`window.kioskApp`; typed in `src/lib/desktop.ts`). Production loads `dist/index.html` via `file://`, so Vite `base: './'` is required. All runtime libs are devDependencies on purpose (Vite bundles them; nothing from node_modules goes into the asar). localStorage lives in `%APPDATA%\Indie Core Launchpad`. The kiosk window is always placed on the primary display and snaps back there when displays are added/removed or the primary resolution changes (`snapToPrimary`, no-op when already in place). `ErrorBoundary` reloads 3 s after an uncaught render error; `ContextGuard` reloads 3 s after a WebGL context loss.
+
+**OTA updates**: `electron-updater` (the only real runtime `dependency`) in `main.cjs`: autoDownload + autoInstallOnAppQuit; errors are swallowed into `update.log` and an `update-status` IPC event. The app never restarts by itself, only via `install-update-now` (Admin → Sistem `UpdateCard`, or the `autoApplyUpdate` idle-on-attract effect in `App.tsx`). Publish target: `build.publish` (GitHub `deveciozgur/indie-core-arcade`, public: this same repo holds the source and the Releases; it was merged from the former private `indie-core-launchpad` repo on 30.11.2026) via `npm run release:win` with `GH_TOKEN`. `ICLP_UPDATE_URL` points the feed at a generic HTTP folder for testing; `--selftest` with it runs check → download → install.
+
+There are no tests and no linter. `npm run typecheck` is the only check.
+
+Chrome kiosk fallback: `START_KIOSK_WINDOWS.bat` / `START_KIOSK_MAC.command` (build → `vite preview` on 127.0.0.1:4317 → Chrome `--kiosk` with a dedicated `.kiosk-profile`, relaunch loop); `STOP_KIOSK_WINDOWS.bat` stops it.
+
+Desktop app logs: `%APPDATA%\Indie Core Launchpad\app.log` (launch, crashes, PIN exit, quit) and `update.log`.
+
+## Stack
+
+React 18 + TypeScript + Vite 6, Tailwind v4 (via `@tailwindcss/vite`; theme tokens such as `neon-*` and `space-*` are defined in `src/index.css` `@theme`, and there is no tailwind config file), framer-motion for screen transitions, the 3D scene in three.js via @react-three/fiber + drei + postprocessing, and self-hosted Fredoka/Rubik fonts (@fontsource). There is no backend.
+
+## Architecture
+
+**Screen flow** (`src/App.tsx`): `attract → (info) → game → result → attract`, rendered inside `ScaledStage`, which letterboxes a fixed 1920×1080 div with a CSS transform. Lay out all UI in absolute 1920×1080 pixel coordinates. The admin overlay (`PinPad` → `AdminPanel`) sits on top of any screen. While it is open, game input is disabled through `inputEnabled`.
+
+**Game engine split**: gameplay logic is an imperative class, not React; rendering is a separate 3D scene.
+- `src/game/engine.ts`: `GameEngine` owns its own `requestAnimationFrame` loop, the phase machine (`countdown | approach | hit | decision | fail | summit | done`), timing/grades and the procedural engine sounds. It draws nothing. `GameScreen` creates it once on mount, publishes it on `sceneBus` (`src/game/bus.ts`) and forwards `SPACE` presses with `e.timeStamp`. Events (`countdown`, `stage`, `hit`, `decision`, `fail`, `summit`, `end`) go to React callbacks and to `sceneBus`.
+- `src/three/*` (`Scene3D` is mounted once, behind the HUD): every component reads `sceneBus.engine.view` and the shared mutable `frame` object (`src/three/frame.ts`) inside `useFrame`; nothing calls React `setState` per frame. `Effects.tsx` is the postprocessing chain (keep `multisampling={0}`: MSAA on the HalfFloat target caused full black frames/flicker). Pools in `Fx.tsx` are zero-GC instanced meshes.
+- `src/game/runtime.ts` is where the prize odds are rigged. `buildRuntime()` runs at game start and turns each `StageConfig` into a `StageRuntime`. The visible target zone always uses `toleranceMs`, but the real hit window is `effTol`/`shift`:
+  - out of stock, or over the daily/hourly limit, with `outOfStock: 'block'` → `effTol = -1` (the stage can't be passed)
+  - a failed `winChance` roll → the window shrinks to 20% and shifts toward one edge of the visible zone ("micro-slip")
+
+  `settleResult()` maps the `GameResult` to the prize stage, decrements stock and builds the `PlayLog`.
+- Rule modes: `safe` (Mode A: a fail keeps the last passed stage's prize) and `risk` (Mode B: after each stage, `SPACE` continues and waiting `decisionMs` cashes out; a fail gives only the optional stage-1 consolation prize).
+
+**Attract demo & champion screen**: `src/game/demo.ts` runs a silent autopilot `GameEngine` (`opts: { silent, autopilot }`) on the attract screen 3 s after entering it; events go only to `sceneBus` (no stock/logs). `demoFlight.stop()` is called synchronously in the SPACE handler and whenever the screen/admin state changes. `sceneBus.demo` drives the cinematic camera; `sceneBus.champion` (set by `ChampionScreen`) drives the gold halo, confetti rain and `firework` scene events. `ChampionScreen` replaces `ResultScreen` when `isChampionLog()` (setting `championFrom`: 0/7/8); it never auto-resets and only staff (PIN or 3 s hold) can leave it.
+
+**Persistence** (`src/lib/store.ts`): everything lives in localStorage. Settings are under `ic-launchpad-settings-v1`, logs under `ic-launchpad-logs-v1` (capped at 50k) and credits under `ic-launchpad-credits` (in App.tsx). `loadSettings()` merges stored values over `DEFAULT_SETTINGS` stage by stage, so new `StageConfig` fields get their defaults automatically. Prize availability (`isPrizeAvailable`, `resolvePrize` with fallback to a lower stage) is computed from the logs, so the limits depend on log history. Clearing the logs resets the daily/hourly counters. The game assumes `STAGE_COUNT = 8`.
+
+**Audio** (`src/lib/audio.ts`): all sounds are synthesized with the Web Audio API, with no asset files. It has to be unlocked by a user gesture (`audio.unlock()` on keydown/pointerdown).
+
+**Kiosk hardening** (`src/lib/kiosk.ts`, installed from `src/main.tsx`): capture-phase key guard (refresh, devtools, print, zoom, history, Backspace/Space defaults) that only calls `preventDefault`, so app shortcuts (Ctrl+Shift+A/Q/X/T/Enter) still reach `App.tsx`; context menu, selection, drag and history lock. Electron adds its own `before-input-event` lockdown and blocks window close unless the PIN exit allowed it.
+
+## Hidden controls
+
+- `Ctrl+Shift+A`, or 5 clicks within 2 seconds in the top-right 120px corner → admin PIN (4 digits, never in the repo: `.env.local` → `ICLP_ADMIN_PIN`, validated in `vite.config.ts` (build/dev fail without it) and injected as `__ADMIN_PIN__` into `ADMIN_PIN` in `src/lib/defaults.ts`, passed to `kioskExitPlugin(pin)`, and emitted as `dist/admin-pin.json` for `electron/main.cjs` (`readAdminPin`; dev gets it via `electron/dev.mjs`); forced over any stored value on load. The repo is public: never commit the PIN)
+- `Ctrl+Shift+Q` (or legacy `Ctrl+Shift+X`), or Admin → Sistem → "Uygulamadan Çık (Masaüstüne Dön)" → PIN + confirm (`ExitKiosk`). Desktop: `window.kioskApp.quit(pin)` → main process re-checks the PIN and quits. Chrome kiosk: `POST /__kiosk/exit` (`kiosk-exit-plugin.ts`, loopback + JSON + PIN only) writes `.kiosk-exit` and kills `.kiosk-profile` browsers; the START_KIOSK launchers see the flag, stop relaunching and stop the server
+- Champion screen: "GÖREVLİ ONAYI: YENİ OYUNCUYA GEÇ" (bottom right) → PIN or 3 s hold
+- `Ctrl+Shift+Enter` → +1 play credit (used when `requireApproval` is on)
+- `Esc` → pause menu (`PauseMenu`) on every screen incl. the attract demo: freezes the game/demo engine (`pause()`/`resume()` shift all time anchors), the R3F frameloop (`never`), scene events and audio (`audio.setPaused`). Items: Oyuna Dön, Ses, Ayarlar (PIN "Ayarlar İçin PIN Girin" → admin), Oyundan Çık (PIN "Oyundan Çıkmak İçin PIN Girin" → direct quit). Esc inside the admin panel closes it and returns to the menu. The menu auto-closes after 30 s idle. App's Esc handler calls `stopImmediatePropagation`, so screen-level Esc listeners never fire.

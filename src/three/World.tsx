@@ -1,0 +1,250 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { telemetry } from '../game/engine';
+import { frame } from './frame';
+import { skyInto } from './sky';
+
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+/**
+ * Gökyüzü kubbesi (GLSL) + sahne sisi: irtifaya göre gündüz → gün batımı → uzay moru → altın zirve.
+ * Ufukta altın parıltı bandı zirvede güçlenir. Kare döngüsünde yeni nesne üretilmez.
+ */
+function SkyAndFog() {
+  const ref = useRef<THREE.Mesh>(null);
+  const { camera, scene } = useThree();
+  const alt = useRef(0);
+  const cache = useMemo(() => ({ top: new THREE.Color(), bot: new THREE.Color(), fog: new THREE.Color() }), []);
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        uniforms: { top: { value: new THREE.Color() }, bot: { value: new THREE.Color() }, glow: { value: 0 }, t: { value: 0 } },
+        vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: `
+          uniform vec3 top; uniform vec3 bot; uniform float glow; uniform float t; varying vec3 vP;
+          void main(){
+            float h = smoothstep(-0.35, 0.65, vP.y);
+            vec3 c = mix(bot, top, h);
+            // ufuk parıltısı (zirvede altın aurora tabanı)
+            float band = exp(-pow((vP.y + 0.08) * 9.0, 2.0));
+            c += vec3(0.95, 0.62, 0.2) * band * glow * (0.85 + 0.15 * sin(t * 0.7 + vP.x * 4.0));
+            gl_FragColor = vec4(c, 1.0);
+          }`,
+      }),
+    [],
+  );
+  const fog = useMemo(() => new THREE.Fog('#a5d8ff', 38, 160), []);
+  useEffect(() => {
+    scene.fog = fog;
+    return () => {
+      scene.fog = null;
+    };
+  }, [scene, fog]);
+
+  useFrame(() => {
+    const target = telemetry.active ? telemetry.altitude : 0;
+    alt.current += (target - alt.current) * Math.min(1, frame.dt * (telemetry.active ? 3 : 1.2));
+    skyInto(alt.current, cache.top, cache.bot, cache.fog);
+    (mat.uniforms.top.value as THREE.Color).copy(cache.top);
+    (mat.uniforms.bot.value as THREE.Color).copy(cache.bot);
+    mat.uniforms.glow.value = Math.max(0, (alt.current - 0.82) / 0.18) * 0.55;
+    mat.uniforms.t.value = frame.time;
+    fog.color.copy(cache.fog);
+    ref.current!.position.copy(camera.position);
+  });
+  return (
+    <mesh ref={ref} material={mat} renderOrder={-10}>
+      <sphereGeometry args={[150, 32, 16]} />
+    </mesh>
+  );
+}
+
+interface Puff {
+  x: number;
+  y: number;
+  z: number;
+  s: number;
+  drift: number;
+}
+
+/** Puf bulutlar: tek InstancedMesh içinde küre kümeleri; alçak irtifada + rampa altında bulut tabanı */
+function Clouds() {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const puffs = useMemo(() => {
+    const out: Puff[] = [];
+    const cloud = (cx: number, cy: number, cz: number, size: number, drift: number) => {
+      const k = 5 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < k; i++) out.push({ x: cx + rand(-1.2, 1.2) * size, y: cy + rand(-0.15, 0.35) * size, z: cz + rand(-0.4, 0.4) * size, s: rand(0.55, 0.95) * size, drift });
+    };
+    for (let i = 0; i < 24; i++) cloud(rand(-16, 16), -3.1 + rand(-0.3, 0.2), rand(-14, 1.5), rand(1.1, 1.8), 0);
+    for (let i = 0; i < 18; i++) cloud((i % 2 ? -1 : 1) * rand(5, 13), rand(3, 24), rand(-18, -7), rand(0.8, 1.5), rand(0.1, 0.35));
+    for (let i = 0; i < 6; i++) cloud((i % 2 ? -1 : 1) * rand(3.2, 4.4), rand(6, 20), rand(1.5, 3), rand(0.5, 0.75), 0.2);
+    return out;
+  }, []);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  useFrame(() => {
+    const m = ref.current!;
+    const t = frame.time;
+    for (let i = 0; i < puffs.length; i++) {
+      const p = puffs[i];
+      dummy.position.set(p.x + Math.sin(t * p.drift + i) * p.drift * 2, p.y, p.z);
+      dummy.scale.setScalar(p.s * (1 + Math.sin(t * 0.8 + i) * 0.02));
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, puffs.length]} receiveShadow frustumCulled={false}>
+      <icosahedronGeometry args={[1, 3]} />
+      <meshStandardMaterial color="#f4f8ff" roughness={0.95} metalness={0} emissive="#cfe3ff" emissiveIntensity={0.12} />
+    </instancedMesh>
+  );
+}
+
+/** Stilize halkalı gezegenler ve köşeli asteroitler (orta irtifa) */
+function Planets() {
+  const planets = useRef<THREE.Group>(null);
+  const astRef = useRef<THREE.InstancedMesh>(null);
+  const asteroids = useMemo(
+    () => Array.from({ length: 18 }, () => ({ x: (Math.random() < 0.5 ? -1 : 1) * rand(3.5, 10), y: rand(12, 34), z: rand(-14, -4), s: rand(0.25, 0.7), rx: rand(0, 6), ry: rand(0, 6), v: rand(0.2, 0.8), color: new THREE.Color(['#8c7ae6', '#b9a8ff', '#7f8fa6', '#a29bfe'][Math.floor(Math.random() * 4)]) })),
+    [],
+  );
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  useEffect(() => {
+    const m = astRef.current!;
+    for (let i = 0; i < asteroids.length; i++) m.setColorAt(i, asteroids[i].color);
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }, [asteroids]);
+  useFrame(() => {
+    const t = frame.time;
+    const m = astRef.current!;
+    for (let i = 0; i < asteroids.length; i++) {
+      const a = asteroids[i];
+      dummy.position.set(a.x, a.y + Math.sin(t * 0.5 + i) * 0.2, a.z);
+      dummy.rotation.set(a.rx + t * a.v, a.ry + t * a.v * 0.7, 0);
+      dummy.scale.setScalar(a.s);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+    const g = planets.current;
+    if (g) for (let i = 0; i < g.children.length; i++) g.children[i].rotation.y = t * (0.08 + i * 0.01);
+  });
+  return (
+    <group>
+      <group ref={planets}>
+        <Planet pos={[-7, 20, -22]} r={2.6} color="#a78bfa" ring="#fde68a" />
+        <Planet pos={[8.5, 28, -26]} r={3.2} color="#fb7185" ring="#7ee8fa" />
+        <Planet pos={[5, 14, -18]} r={1.2} color="#34d399" />
+        <Planet pos={[-5, 38, -20]} r={1.6} color="#60a5fa" ring="#ffffff" />
+      </group>
+      <instancedMesh ref={astRef} args={[undefined, undefined, asteroids.length]} frustumCulled={false}>
+        <dodecahedronGeometry args={[1, 0]} />
+        <meshStandardMaterial roughness={0.8} flatShading />
+      </instancedMesh>
+    </group>
+  );
+}
+
+function Planet({ pos, r, color, ring }: { pos: [number, number, number]; r: number; color: string; ring?: string }) {
+  const band = useMemo(() => new THREE.Color(color).offsetHSL(0, 0, 0.12), [color]);
+  return (
+    <group position={pos} rotation={[0.35, 0, 0.25]}>
+      <mesh>
+        <sphereGeometry args={[r, 32, 24]} />
+        <meshStandardMaterial color={color} roughness={0.55} metalness={0.05} />
+      </mesh>
+      <mesh rotation-x={Math.PI / 2} scale={[1, 1, 0.3]}>
+        <torusGeometry args={[r * 0.995, r * 0.06, 8, 48]} />
+        <meshStandardMaterial color={band} roughness={0.6} />
+      </mesh>
+      {ring && (
+        <mesh rotation-x={Math.PI / 2 - 0.1}>
+          <ringGeometry args={[r * 1.35, r * 1.85, 48]} />
+          <meshStandardMaterial color={ring} roughness={0.4} side={THREE.DoubleSide} transparent opacity={0.85} depthWrite={false} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+/** Parlayan 3D yıldız kümeleri (yüksek irtifa) – HDR renk → bloom */
+function Stars() {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const stars = useMemo(() => Array.from({ length: 220 }, () => ({ x: rand(-26, 26), y: rand(24, 80), z: rand(-34, -10), s: rand(0.06, 0.2), ph: rand(0, 6) })), []);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const mat = useMemo(() => {
+    const m = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false });
+    m.color.setRGB(2.4, 2.1, 1.3);
+    return m;
+  }, []);
+  useFrame(() => {
+    const m = ref.current!;
+    const t = frame.time;
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set(t * 0.6 + s.ph, t * 0.4 + s.ph, 0);
+      dummy.scale.setScalar(s.s * (0.7 + 0.3 * Math.sin(t * 3 + s.ph)));
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, stars.length]} material={mat} frustumCulled={false}>
+      <octahedronGeometry args={[1, 0]} />
+    </instancedMesh>
+  );
+}
+
+/** Zirvede altın aurora perdeleri (GLSL, additive, HDR) */
+function Aurora() {
+  const make = (c1: string, c2: string, seed: number) =>
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: { t: { value: 0 }, c1: { value: new THREE.Color(c1) }, c2: { value: new THREE.Color(c2) }, seed: { value: seed } },
+      vertexShader:
+        'uniform float t; uniform float seed; varying vec2 vUv; void main(){ vUv = uv; vec3 p = position; p.z += sin(p.x*0.35 + t*0.8 + seed)*1.6; p.y += sin(p.x*0.2 + t*0.5 + seed)*0.8; gl_Position = projectionMatrix * modelViewMatrix * vec4(p,1.0); }',
+      fragmentShader:
+        'uniform float t; uniform vec3 c1; uniform vec3 c2; uniform float seed; varying vec2 vUv; void main(){ float band = smoothstep(0.0,0.35,vUv.y) * (1.0 - smoothstep(0.55,1.0,vUv.y)); float wave = 0.55 + 0.45*sin(vUv.x*18.0 + t*1.5 + seed*3.0); vec3 col = mix(c1, c2, vUv.y) * 1.25; gl_FragColor = vec4(col, band * wave * 0.38); }',
+    });
+  const m1 = useMemo(() => make('#ffd32a', '#2ed573', 0.3), []);
+  const m2 = useMemo(() => make('#ffa502', '#00d2d3', 2.1), []);
+  useFrame(() => {
+    m1.uniforms.t.value = frame.time;
+    m2.uniforms.t.value = frame.time;
+  });
+  return (
+    <group>
+      <mesh position={[0, 52, -24]} material={m1}>
+        <planeGeometry args={[60, 14, 60, 1]} />
+      </mesh>
+      <mesh position={[0, 60, -30]} material={m2} rotation-y={0.2}>
+        <planeGeometry args={[70, 16, 60, 1]} />
+      </mesh>
+    </group>
+  );
+}
+
+export function World() {
+  return (
+    <>
+      <SkyAndFog />
+      <Clouds />
+      <Planets />
+      <Stars />
+      <Aurora />
+    </>
+  );
+}

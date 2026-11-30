@@ -1,0 +1,85 @@
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
+import type { Plugin } from 'vite';
+
+/**
+ * Kiosk'tan PIN ile çıkış.
+ * Tarayıcı kiosk penceresini kendisi kapatamaz; bu yüzden yerel sunucu (vite preview / dev) şu uç noktayı sunar:
+ *   POST /__kiosk/exit  {"pin":"<PIN>"}
+ * Güvenlik: yalnızca bu bilgisayardan (127.0.0.1 / ::1), yalnızca JSON gövdeyle (başka sitelerden CORS ile gönderilemez)
+ * ve yalnızca doğru PIN ile çalışır. Başarılıysa:
+ *   1) proje klasörüne `.kiosk-exit` bayrağı yazılır → başlatıcı (START_KIOSK_*) yeniden açma döngüsünden çıkar, sunucuyu kapatır
+ *   2) yalnızca `.kiosk-profile` ile açılmış kiosk tarayıcısı kapatılır (kişisel Chrome pencerelerine dokunmaz)
+ */
+export const EXIT_FLAG = '.kiosk-exit';
+
+function closeKioskBrowsers() {
+  const opts = { detached: true, stdio: 'ignore' as const, windowsHide: true };
+  if (process.platform === 'win32') {
+    const ps =
+      "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' OR Name='msedge.exe'\" | " +
+      "Where-Object { $_.CommandLine -like '*.kiosk-profile*' } | " +
+      'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }';
+    spawn('powershell', ['-NoProfile', '-Command', ps], opts).unref();
+  } else {
+    spawn('pkill', ['-f', 'kiosk-profile'], opts).unref();
+  }
+}
+
+function isLoopback(addr: string | undefined) {
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function handler(root: string, adminPin: string) {
+  return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    if ((req.url ?? '').split('?')[0] !== '/__kiosk/exit') return next();
+    const json = (code: number, body: object) => {
+      res.statusCode = code;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(body));
+    };
+    if (req.method !== 'POST' || !isLoopback(req.socket.remoteAddress) || !(req.headers['content-type'] ?? '').includes('application/json')) {
+      return json(403, { ok: false });
+    }
+    let body = '';
+    req.on('data', (c: Buffer) => {
+      body += c.toString();
+      if (body.length > 1024) req.destroy();
+    });
+    req.on('end', () => {
+      let pin = '';
+      try {
+        pin = String(JSON.parse(body).pin ?? '');
+      } catch {
+        /* geçersiz gövde */
+      }
+      if (pin !== adminPin) return json(401, { ok: false });
+      try {
+        writeFileSync(path.join(root, EXIT_FLAG), new Date().toISOString());
+      } catch {
+        /* bayrak yazılamasa da tarayıcı kapanır; başlatıcı yeniden açabilir */
+      }
+      json(200, { ok: true });
+      // yanıt ekrana ulaşsın ("Kapatılıyor…"), sonra kiosk tarayıcısını kapat
+      setTimeout(closeKioskBrowsers, 600);
+    });
+  };
+}
+
+export function kioskExitPlugin(adminPin: string): Plugin {
+  let root = process.cwd();
+  return {
+    name: 'kiosk-exit',
+    configResolved(c) {
+      root = c.root;
+    },
+    configureServer(server) {
+      server.middlewares.use(handler(root, adminPin));
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(handler(root, adminPin));
+    },
+  };
+}

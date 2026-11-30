@@ -1,0 +1,8 @@
+# satır sonları: betikler platformuna göre sabit
+* text=auto
+*.command text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.ico binary
+*.png binary

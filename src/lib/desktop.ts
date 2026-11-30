@@ -1,0 +1,55 @@
+import { useEffect, useState } from 'react';
+
+/** Electron masaüstü uygulaması köprüsü (electron/preload.cjs). Tarayıcıda (Chrome kiosk) tanımsızdır. */
+export type UpdateState = 'idle' | 'disabled' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
+
+export interface UpdateStatus {
+  state: UpdateState;
+  percent?: number;
+  version?: string;
+  message?: string;
+  at: number;
+}
+
+interface KioskApp {
+  isDesktop: true;
+  quit: (pin: string) => Promise<boolean>;
+  version: () => Promise<string>;
+  getUpdateStatus: () => Promise<UpdateStatus>;
+  checkForUpdates: () => Promise<boolean>;
+  installUpdate: () => Promise<boolean>;
+  onUpdateStatus: (cb: (s: UpdateStatus) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    kioskApp?: KioskApp;
+  }
+}
+
+export const desktop: KioskApp | null = typeof window !== 'undefined' ? (window.kioskApp ?? null) : null;
+
+/** Canlı güncelleme durumu (masaüstü uygulaması dışında null) */
+export function useUpdateStatus(): UpdateStatus | null {
+  const [s, setS] = useState<UpdateStatus | null>(null);
+  useEffect(() => {
+    if (!desktop) return;
+    let alive = true;
+    void desktop.getUpdateStatus().then((v) => alive && setS(v));
+    const off = desktop.onUpdateStatus(setS);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+  return s;
+}
+
+/** Kurulu sürüm (masaüstü: app.getVersion; tarayıcı: derleme sürümü) */
+export function useAppVersion(): string {
+  const [v, setV] = useState<string>(__APP_VERSION__);
+  useEffect(() => {
+    if (desktop) void desktop.version().then(setV);
+  }, []);
+  return v;
+}

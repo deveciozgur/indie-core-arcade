@@ -1,0 +1,14 @@
+node_modules
+dist
+.kiosk-profile
+.kiosk-server.log
+.kiosk-exit
+release
+# derleme önbelleği / yerel dosyalar
+tsconfig.tsbuildinfo
+*.log
+.claude/settings.local.json
+# yönetici PIN'i ve diğer yerel ayarlar (repo herkese açık)
+.env
+.env.local
+.env.*.local

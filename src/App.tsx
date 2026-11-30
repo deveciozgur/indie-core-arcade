@@ -1,0 +1,400 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { AdminPanel } from './components/AdminPanel';
+import { AttractScreen } from './components/AttractScreen';
+import { GameScreen, type Progress } from './components/GameScreen';
+import { LeftPanel } from './components/LeftPanel';
+import { PinPad } from './components/PinPad';
+import { ExitKiosk } from './components/ExitKiosk';
+import { PauseMenu, type PauseAction } from './components/PauseMenu';
+import { sceneBus } from './game/bus';
+import { PlayerInfoScreen } from './components/PlayerInfoScreen';
+import { PrizeTower } from './components/PrizeTower';
+import { ResultScreen } from './components/ResultScreen';
+import { ChampionScreen, isChampionLog } from './components/ChampionScreen';
+import { demoFlight } from './game/demo';
+import { desktop, useUpdateStatus } from './lib/desktop';
+import { EdgeFlash } from './components/EdgeFlash';
+import { ScaledStage } from './components/ScaledStage';
+import { StampSelect } from './components/StampSelect';
+import { SoundBadge } from './components/SoundBadge';
+import type { GameResult, StageRuntime } from './game/engine';
+import { buildRuntime, settleResult } from './game/runtime';
+import { audio } from './lib/audio';
+import { Scene3D } from './three/Scene3D';
+import { ADMIN_PIN } from './lib/defaults';
+import { commitGame, loadLogs, loadSettings, resetSettings, saveSettings } from './lib/store';
+import type { PlayLog, PlayerInfo, Settings } from './lib/types';
+
+type Screen = 'attract' | 'info' | 'stamp' | 'game' | 'result';
+/** exitpin → exit: kiosk çıkışı (PIN + onay) */
+type AdminState = 'closed' | 'pin' | 'open' | 'exitpin' | 'exit' | 'exitnow';
+
+const CREDITS_KEY = 'ic-launchpad-credits';
+
+/**
+ * 1920x1080 Split-Stage yerleşimi:
+ *  Sol %28 (538px) etkinlik & canlı akış · Orta %42 (806px) fırlatma tüneli · Sağ %30 (576px) ödül kulesi
+ */
+export default function App() {
+  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [logs, setLogs] = useState<PlayLog[]>(loadLogs);
+  const [screen, setScreen] = useState<Screen>('attract');
+  const [admin, setAdmin] = useState<AdminState>('closed');
+  const [runtime, setRuntime] = useState<StageRuntime[] | null>(null);
+  const [player, setPlayer] = useState<PlayerInfo | null>(null);
+  const [lastLog, setLastLog] = useState<PlayLog | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [credits, setCredits] = useState<number>(() => Number(localStorage.getItem(CREDITS_KEY)) || 0);
+  const [gameKey, setGameKey] = useState(0);
+  // bekleme ekranı otomatik demo uçuşu sahnede mi
+  const [demoOn, setDemoOn] = useState(false);
+  // ESC duraklatma menüsü (tüm ekranlarda). Menüden açılan yönetici/çıkış akışları sürerken de duraklatma korunur.
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
+  // menüden "Masaüstüne Dön": PIN doğruysa onay ekranı olmadan doğrudan çıkış
+  const exitDirect = useRef(false);
+  // Turbo Boost: bu oyun için / görevli tarafından verilmiş bekleyen hak
+  const [turbo, setTurbo] = useState(false);
+  const [staffTurbo, setStaffTurbo] = useState(false);
+  const turboRef = useRef(false);
+  const cornerClicks = useRef<number[]>([]);
+
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const updateSettings = useCallback((s: Settings) => {
+    setSettings(s);
+    saveSettings(s);
+  }, []);
+
+  useEffect(() => audio.setVolume(settings.volume), [settings.volume]);
+  // bekleme modu dikkat çekici ses: yalnızca bekleme ekranında ve ayar açıkken
+  useEffect(() => audio.setAttract(screen === 'attract' && settings.attractSound), [screen, settings.attractSound]);
+  useEffect(() => localStorage.setItem(CREDITS_KEY, String(credits)), [credits]);
+
+  const startGame = useCallback((p: PlayerInfo | null, withTurbo = false) => {
+    const s = settingsRef.current;
+    if (s.requireApproval) setCredits((c) => Math.max(0, c - 1));
+    const t = s.stampMode !== 'off' && withTurbo;
+    turboRef.current = t;
+    setTurbo(t);
+    if (t && s.stampMode === 'staff') setStaffTurbo(false); // görevli hakkı tüketildi
+    setPlayer(p ?? { name: '', stamps: t ? 2 : 1 });
+    setProgress(null);
+    setRuntime(buildRuntime(s, loadLogs(), t));
+    setGameKey((k) => k + 1);
+    setScreen('game');
+  }, []);
+
+  const onGameEnd = useCallback(
+    (result: GameResult) => {
+      const { log, settings: next } = settleResult(settingsRef.current, result, player, turboRef.current);
+      // çökme-güvenli tek işlem: log + stok birlikte yazılır
+      commitGame(log, next);
+      setLogs(loadLogs());
+      setSettings(next);
+      setLastLog(log);
+      if (!log.summit) {
+        if (isChampionLog(next, log)) audio.fanfare(true); // Şampiyon (Durak 7) zafer fanfarı
+        else if (log.backup) audio.fanfare(false);
+        else if (log.prizeStage) {
+          if (log.passed === 0 || (!log.cashedOut && settingsRef.current.ruleMode === 'risk')) audio.consolation();
+          else audio.fanfare(false);
+        } else audio.consolation();
+      }
+      setScreen('result');
+    },
+    [player],
+  );
+
+  // ekran geçiş kilidi: her ekran değişiminden sonra 1.5 sn boyunca başlatma tuşları yok sayılır (tuş ezme koruması)
+  const screenAt = useRef(performance.now());
+  useEffect(() => {
+    screenAt.current = performance.now();
+    window.focus();
+  }, [screen]);
+
+  // hareketsizlik bekçisi (watchdog)
+  const lastActivity = useRef(performance.now());
+  // Şampiyon ekranı görevli onayına kadar açık kalır (otomatik sıfırlama yok)
+  const championRef = useRef(false);
+  useEffect(() => {
+    const touch = () => {
+      lastActivity.current = performance.now();
+    };
+    window.addEventListener('keydown', touch, { capture: true });
+    window.addEventListener('pointerdown', touch, { capture: true });
+    return () => {
+      window.removeEventListener('keydown', touch, { capture: true });
+      window.removeEventListener('pointerdown', touch, { capture: true });
+    };
+  }, []);
+
+  // Attract Mode şovu: bekleme ekranında (panel kapalıyken) 3 sn sonra otopilot demo uçuşu; başka her durumda anında durur
+  useEffect(() => {
+    if (screen === 'attract' && admin === 'closed') demoFlight.schedule(settingsRef.current, setDemoOn);
+    else demoFlight.stop();
+  }, [screen, admin]);
+  useEffect(() => () => demoFlight.stop(), []);
+
+  // ESC menüsü: oyun/demo motoru, 3D döngü, gösteri olayları ve sesler donar; kapanınca kaldığı yerden devam eder
+  useEffect(() => {
+    sceneBus.paused = paused;
+    audio.setPaused(paused && admin === 'closed'); // yönetici panelinde ses testleri duyulabilsin
+    if (paused) {
+      demoFlight.pause();
+      sceneBus.engine?.pause();
+    } else {
+      demoFlight.resume();
+      sceneBus.engine?.resume();
+    }
+  }, [paused, admin]);
+
+  const onPauseAction = useCallback((a: PauseAction) => {
+    if (a === 'resume') setPaused(false);
+    else if (a === 'admin') setAdmin('pin');
+    else {
+      exitDirect.current = true;
+      setAdmin('exitpin');
+    }
+  }, []);
+
+  const backToAttract = useCallback(() => {
+    setScreen('attract');
+    setRuntime(null);
+    setPlayer(null);
+    setProgress(null);
+  }, []);
+
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      audio.unlock();
+      if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+        e.preventDefault();
+        setAdmin((a) => (a === 'closed' ? 'pin' : a));
+        return;
+      }
+      // Uygulamadan / kiosk'tan çıkış: PIN + onay ekranı (Ctrl+Shift+Q; eski kısayol Ctrl+Shift+X de çalışır)
+      if (e.ctrlKey && e.shiftKey && (e.code === 'KeyQ' || e.code === 'KeyX')) {
+        e.preventDefault();
+        if (admin === 'closed') exitDirect.current = false; // kısayolla: PIN + onay ekranı
+        setAdmin((a) => (a === 'closed' ? 'exitpin' : a));
+        return;
+      }
+      // görevli: 2+ stamp gördü → sonraki oyun Turbo Boost (stamp modu "staff" iken)
+      if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) {
+        e.preventDefault();
+        setStaffTurbo((v) => !v);
+        audio.uiBlip();
+        return;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key === 'Enter') {
+        e.preventDefault();
+        setCredits((c) => c + 1);
+        audio.uiBlip();
+        return;
+      }
+      // M: hızlı susturma (metin alanına yazarken devre dışı)
+      const tgt = e.target as HTMLElement | null;
+      const typing = !!tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable);
+      if (!typing && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'm' || e.key === 'M')) {
+        audio.toggleMute();
+        return;
+      }
+      // ESC: en yüksek öncelikli global tuş — hiçbir ekranda oyunu başlatmaz/sıfırlamaz, tam ekrandan çıkarmaz
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation(); // seçim/oyun ekranlarının kendi ESC dinleyicilerine gitmesin
+        if (admin === 'open') setAdmin('closed'); // panel kapanır → (duraklatılmışsa) menüye dönülür
+        else if (admin === 'closed') setPaused((p) => !p);
+        return;
+      }
+      // menü açıkken (veya menüden açılan akış sürerken) oyun tuşları çalışmaz
+      if (pausedRef.current) return;
+      if (admin !== 'closed') return;
+      if (screen === 'attract' && e.code === 'Space') {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (performance.now() - screenAt.current < 1500) return; // geçiş kilidi
+        const s = settingsRef.current;
+        if (s.requireApproval && credits <= 0) return;
+        // sıfır gecikmeli devralma: demo uçuşu bu tuş vuruşunda sahneden silinir, roket rampaya döner
+        demoFlight.stop();
+        audio.uiBlip();
+        if (s.askPlayerInfo) setScreen('info');
+        else if (s.stampMode === 'select') setScreen('stamp');
+        else startGame(null, s.stampMode === 'staff' && staffTurbo);
+      }
+    };
+    window.addEventListener('keydown', down);
+    const unlock = () => audio.unlock();
+    window.addEventListener('pointerdown', unlock);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('pointerdown', unlock);
+    };
+  }, [admin, screen, credits, startGame, staffTurbo]);
+
+  // 20 sn hareketsizlikte giriş/seçim ekranlarından bekleme ekranına dön; yönetici paneli de terk edilirse kapanır
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const idle = performance.now() - lastActivity.current;
+      if (admin === 'pin' && idle > 20_000) setAdmin('closed');
+      if (admin === 'open' && idle > 120_000) setAdmin('closed');
+      if ((admin === 'exitpin' || admin === 'exit' || admin === 'exitnow') && idle > 20_000) setAdmin('closed');
+      if (admin !== 'closed') return;
+      // ESC menüsü terk edilirse 30 sn sonra kapanır ve oyun/demo kaldığı yerden sürer (kiosk asılı kalmaz)
+      if (pausedRef.current) {
+        if (idle > 30_000) setPaused(false);
+        return;
+      }
+      if ((screen === 'info' || screen === 'stamp') && idle > 20_000) backToAttract();
+      // sonuç ekranı kendi süresiyle döner; bu yalnızca emniyet ağı
+      if (screen === 'result' && !championRef.current && idle > Math.max(20, settingsRef.current.resultTimeoutSec + 3) * 1000) backToAttract();
+      // olağan dışı takılma emniyeti (en uzun Mod B oyunu ~2 dk)
+      if (screen === 'game' && performance.now() - screenAt.current > 240_000 && idle > 180_000) backToAttract();
+    }, 1000);
+    return () => clearInterval(iv);
+  }, [admin, screen, backToAttract]);
+
+  // OTA: indirilen güncelleme yalnızca yönetici izin verdiyse ve kiosk gerçekten boştayken kurulur
+  // (bekleme ekranı ≥15 sn açık, son 15 sn'de tuş/dokunuş yok, panel kapalı). Oyun/şampiyon ekranında ASLA.
+  const update = useUpdateStatus();
+  useEffect(() => {
+    if (!desktop || !settings.autoApplyUpdate || update?.state !== 'downloaded') return;
+    const iv = setInterval(() => {
+      const now = performance.now();
+      if (screen === 'attract' && admin === 'closed' && !pausedRef.current && now - screenAt.current > 15_000 && now - lastActivity.current > 15_000) {
+        clearInterval(iv);
+        demoFlight.stop();
+        void desktop!.installUpdate();
+      }
+    }, 2000);
+    return () => clearInterval(iv);
+  }, [update?.state, settings.autoApplyUpdate, screen, admin]);
+
+  const onCornerClick = () => {
+    const now = Date.now();
+    cornerClicks.current = [...cornerClicks.current.filter((t) => now - t < 2000), now];
+    if (cornerClicks.current.length >= 5) {
+      cornerClicks.current = [];
+      setAdmin('pin');
+    }
+  };
+
+  const playing = screen === 'game' || screen === 'result';
+  const champion = screen === 'result' && isChampionLog(settings, lastLog);
+  championRef.current = champion;
+
+  return (
+    <ScaledStage>
+      {/* tam ekran gerçek zamanlı 3D sahne (HUD arkasında) */}
+      <Scene3D settings={settings} playing={playing || demoOn} paused={paused} />
+
+      <LeftPanel settings={settings} logs={logs} inGame={playing} progress={progress} />
+
+      {/* Orta sahne */}
+      <div className="absolute left-[538px] top-0 h-[1080px] w-[806px]">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={playing ? `game-${gameKey}` : 'attract'}
+            className="absolute inset-0"
+            // sinematik yaylı geçiş: yeni katman aşağıdan hafifçe büyüyerek oturur, eskisi yukarı süzülerek söner
+            initial={{ opacity: 0, scale: 0.94, y: 40 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 1.04, y: -30 }}
+            transition={{ type: 'spring', stiffness: 260, damping: 24, opacity: { duration: 0.22 } }}
+          >
+            {playing && runtime ? (
+              <GameScreen settings={settings} runtime={runtime} turbo={turbo} player={player} inputEnabled={admin === 'closed' && screen === 'game' && !paused} onProgress={setProgress} onEnd={onGameEnd} />
+            ) : (
+              <AttractScreen settings={settings} credits={credits} demo={demoOn} turboReady={settings.stampMode === 'staff' && staffTurbo} />
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+
+      <PrizeTower settings={settings} logs={logs} progress={progress} inGame={playing} />
+
+
+      <AnimatePresence>
+        {screen === 'info' && (
+          <motion.div key="info" className="absolute inset-0 z-20" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', stiffness: 320, damping: 24 }}>
+            <PlayerInfoScreen onStart={(p) => startGame(p, p.stamps >= 2)} onCancel={backToAttract} />
+          </motion.div>
+        )}
+        {screen === 'stamp' && (
+          <motion.div key="stamp" className="absolute inset-0 z-20" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', stiffness: 320, damping: 24 }}>
+            <StampSelect bonusPct={settings.turboBonusPct} onPick={(t) => startGame(null, t)} onCancel={backToAttract} />
+          </motion.div>
+        )}
+        {screen === 'result' && lastLog && (
+          <motion.div
+            key={`result-${lastLog.id}`}
+            className="absolute inset-0 z-20"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            // bekleme ekranına dönüşte kart yaylı şekilde küçülüp aşağı düşer
+            exit={{ opacity: 0, scale: 0.85, y: 120 }}
+            transition={{ type: 'spring', stiffness: 240, damping: 22, opacity: { duration: 0.3 } }}
+          >
+            {champion ? <ChampionScreen settings={settings} log={lastLog} onDone={backToAttract} /> : <ResultScreen settings={settings} log={lastLog} onDone={backToAttract} paused={paused} />}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ekran kenarı enerji darbesi */}
+      <EdgeFlash />
+
+      {/* ses durumu (M ile aç/kapat) */}
+      <SoundBadge />
+
+      {/* gizli köşe: 2 sn içinde 5 tık */}
+      <div className="absolute right-0 top-0 z-30 h-[120px] w-[120px]" onMouseDown={onCornerClick} />
+
+      {admin === 'pin' && <PinPad pin={ADMIN_PIN} title="Ayarlar İçin PIN Girin" onSuccess={() => setAdmin('open')} onCancel={() => setAdmin('closed')} />}
+      {admin === 'open' && (
+        <AdminPanel
+          settings={settings}
+          logs={logs}
+          credits={credits}
+          onChange={updateSettings}
+          onLogsCleared={() => setLogs([])}
+          onResetAll={() => setSettings(resetSettings())}
+          onGrantCredit={(n) => setCredits((c) => c + n)}
+          onClose={() => setAdmin('closed')}
+          onExitKiosk={() => setAdmin('exit')}
+        />
+      )}
+      {admin === 'exitpin' && (
+        <PinPad
+          pin={ADMIN_PIN}
+          title="Oyundan Çıkmak İçin PIN Girin"
+          onSuccess={() => setAdmin(exitDirect.current ? 'exitnow' : 'exit')}
+          onCancel={() => {
+            exitDirect.current = false;
+            setAdmin('closed');
+          }}
+        />
+      )}
+      {(admin === 'exit' || admin === 'exitnow') && (
+        <ExitKiosk
+          autoConfirm={admin === 'exitnow'}
+          onCancel={() => {
+            exitDirect.current = false;
+            setAdmin('closed');
+          }}
+        />
+      )}
+      {/* ESC duraklatma menüsü (yönetici / çıkış akışı açıkken gizlenir, kapanınca geri gelir) */}
+      {paused && admin === 'closed' && (
+        <PauseMenu
+          context={screen === 'game' ? 'Oyun kaldığı yerden devam eder' : champion ? 'Şampiyon ekranına dön' : screen === 'attract' && demoOn ? 'Canlı demo uçuşu kaldığı yerden sürer' : 'Kaldığın yerden devam et'}
+          onAction={onPauseAction}
+        />
+      )}
+    </ScaledStage>
+  );
+}

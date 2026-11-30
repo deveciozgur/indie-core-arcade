@@ -1,0 +1,387 @@
+/**
+ * INDIE CORE LAUNCHPAD — Electron ana süreç (masaüstü kiosk uygulaması)
+ *
+ * - Üretim: derlenmiş dist/index.html yerel dosyadan yüklenir (sunucu yok, internet yok, sıfır gecikme).
+ * - Geliştirme: `npm run electron:dev` → Vite dev sunucusu (ELECTRON_DEV_URL), pencereli + DevTools.
+ * - Gerçek kiosk penceresi: tam ekran, çerçevesiz, her zaman üstte; Alt+F4 / Ctrl+W ile kapanmaz.
+ * - Çıkış yalnızca oyun içinden: Admin → Sistem → "Uygulamadan Çık" veya Ctrl+Shift+Q (+ yönetici PIN'i).
+ * - Veriler (stok, ayarlar, loglar) localStorage → Electron userData klasöründe kalıcıdır
+ *   (%APPDATA%\Indie Core Launchpad). Güncelleme / kaldırma verileri silmez.
+ */
+const { app, BrowserWindow, Menu, ipcMain, powerSaveBlocker, screen, session } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { autoUpdater } = require('electron-updater');
+
+// Yönetici PIN'i (sunucu tarafı doğrulama). Kaynak kodda tutulmaz: derlemede .env.local → ICLP_ADMIN_PIN değerinden
+// dist/admin-pin.json üretilir (vite.config.ts); geliştirmede electron/dev.mjs ortam değişkeniyle geçirir.
+// Okunamazsa boş kalır ve PIN'li çıkış reddedilir (kiosk açık kalır, güvenli taraf).
+function readAdminPin() {
+  try {
+    const { pin } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'dist', 'admin-pin.json'), 'utf8'));
+    if (/^\d{4}$/.test(String(pin))) return String(pin);
+  } catch {
+    /* geliştirme modunda dist yok */
+  }
+  const env = process.env.ICLP_ADMIN_PIN ?? '';
+  return /^\d{4}$/.test(env) ? env : '';
+}
+const ADMIN_PIN = readAdminPin();
+const DEV_URL = process.env.ELECTRON_DEV_URL || '';
+const isDev = !!DEV_URL;
+// Servis testi: `IndieCoreLaunchpad.exe --selftest=<klasör>` → gizli pencerede açılır, WebGL / demo / çıkış köprüsü /
+// kalıcı veri kontrol edilir, sonuç (selftest.json + selftest.png) klasöre yazılır ve uygulama PIN'li çıkışla kapanır.
+const selfTestArg = process.argv.find((a) => a.startsWith('--selftest'));
+const selfTestDir = selfTestArg ? selfTestArg.split('=')[1] || app.getPath('temp') : null;
+// geliştirmede de kiosk denemek için: ELECTRON_KIOSK=1
+const kiosk = !selfTestDir && (!isDev || process.env.ELECTRON_KIOSK === '1');
+
+// WebGL / GPU: kiosk bilgisayarının ekran kartı kara listede olsa bile donanım hızlandırma
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-webgl');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+// ses: dokunuş beklemeden (bekleme ekranı ambiyansı)
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// arka planda / üstü örtülse bile kare hızı düşmesin
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-pinch');
+app.commandLine.appendSwitch('overscroll-history-navigation', '0');
+
+/** Yaşam döngüsü günlüğü (%APPDATA%\Indie Core Launchpad\app.log): açılış, çökme, çıkış nedeni — saha desteği için */
+function appLog(line) {
+  try {
+    const f = path.join(app.getPath('userData'), 'app.log');
+    if (fs.existsSync(f) && fs.statSync(f).size > 256 * 1024) fs.renameSync(f, f + '.old');
+    fs.appendFileSync(f, `${new Date().toISOString()} [${process.pid}] ${line}
+`);
+  } catch {
+    /* yazılamasa da sorun değil */
+  }
+}
+appLog(`başlatılıyor v${app.getVersion()} args=${JSON.stringify(process.argv.slice(1))}`);
+if (!ADMIN_PIN) appLog("UYARI: yönetici PIN'i okunamadı (dist/admin-pin.json); PIN'li çıkış devre dışı");
+
+// tek örnek: ikona ikinci kez tıklanırsa mevcut pencere öne gelir
+if (!app.requestSingleInstanceLock()) {
+  appLog('ikinci örnek: mevcut pencere öne getirilip çıkılıyor');
+  app.exit(0);
+}
+
+/** @type {BrowserWindow | null} */
+let win = null;
+let allowQuit = false;
+
+// ─────────────────────────── Otomatik güncelleme (OTA) ───────────────────────────
+// KİOSK KURALI: uygulama asla kendiliğinden yeniden başlamaz. Güncelleme arka planda sessizce iner;
+// yalnızca (a) Admin panelindeki butonla, (b) "Bekleme ekranında otomatik kur" açıksa oyun boştayken
+// arayüzün isteğiyle, ya da (c) yönetici uygulamadan PIN ile çıktığında kurulur.
+// İnternet / sunucu yoksa hatalar sessizce yutulur: hiçbir pencere açılmaz, oyun etkilenmez.
+const UPDATE_CHECK_EVERY = 4 * 60 * 60 * 1000; // 4 saatte bir
+/** @type {{state: string, percent?: number, version?: string, message?: string, at: number}} */
+let updateStatus = { state: 'idle', at: Date.now() };
+const updaterEnabled = app.isPackaged && !isDev;
+
+function updateLog(line) {
+  try {
+    const f = path.join(app.getPath('userData'), 'update.log');
+    if (fs.existsSync(f) && fs.statSync(f).size > 256 * 1024) fs.renameSync(f, f + '.old');
+    fs.appendFileSync(f, `${new Date().toISOString()} ${line}
+`);
+  } catch {
+    /* günlük yazılamasa da sorun değil */
+  }
+}
+
+function setUpdateStatus(next) {
+  updateStatus = { ...next, at: Date.now() };
+  if (win && !win.isDestroyed()) win.webContents.send('update-status', updateStatus);
+}
+
+function checkForUpdates() {
+  if (!updaterEnabled) {
+    setUpdateStatus({ state: 'disabled', message: 'Geliştirme modunda güncelleme kapalı' });
+    return;
+  }
+  if (updateStatus.state === 'downloading' || updateStatus.state === 'downloaded') return;
+  autoUpdater.checkForUpdates().catch((err) => {
+    updateLog(`check failed: ${err?.message ?? err}`);
+    setUpdateStatus({ state: 'error', message: 'Güncelleme sunucusuna ulaşılamadı' });
+  });
+}
+
+function setupUpdater() {
+  if (!updaterEnabled) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowDowngrade = false;
+  autoUpdater.logger = { info: (m) => updateLog(`info ${m}`), warn: (m) => updateLog(`warn ${m}`), error: (m) => updateLog(`error ${m}`), debug: () => {} };
+  // servis / test: güncelleme kaynağını geçici olarak başka bir sunucuya yönlendir (örn. yerel ağdaki dosya sunucusu)
+  if (process.env.ICLP_UPDATE_URL) autoUpdater.setFeedURL({ provider: 'generic', url: process.env.ICLP_UPDATE_URL });
+
+  autoUpdater.on('checking-for-update', () => setUpdateStatus({ state: 'checking' }));
+  autoUpdater.on('update-available', (i) => setUpdateStatus({ state: 'available', version: i?.version, percent: 0 }));
+  autoUpdater.on('update-not-available', () => setUpdateStatus({ state: 'not-available' }));
+  autoUpdater.on('download-progress', (p) => setUpdateStatus({ state: 'downloading', percent: Math.round(p.percent ?? 0), version: updateStatus.version }));
+  autoUpdater.on('update-downloaded', (i) => {
+    updateLog(`downloaded ${i?.version}`);
+    setUpdateStatus({ state: 'downloaded', version: i?.version, percent: 100 });
+  });
+  // çevrimdışı / GitHub erişilemiyor: sessiz → yalnızca durum + günlük
+  autoUpdater.on('error', (err) => {
+    updateLog(`error ${err?.message ?? err}`);
+    setUpdateStatus({ state: 'error', message: 'Çevrimdışı veya güncelleme sunucusuna ulaşılamadı' });
+  });
+
+  setTimeout(checkForUpdates, 30_000); // açılıştan 30 sn sonra (oyunun ilk yüklemesini yavaşlatmaz)
+  setInterval(checkForUpdates, UPDATE_CHECK_EVERY);
+}
+
+function installUpdateNow() {
+  if (updateStatus.state !== 'downloaded') return false;
+  updateLog('install requested');
+  allowQuit = true;
+  session.defaultSession.flushStorageData();
+  // sessiz kurulum + kurulumdan sonra uygulamayı yeniden aç; veriler %APPDATA% altında olduğu için korunur
+  setTimeout(() => autoUpdater.quitAndInstall(true, true), 500);
+  return true;
+}
+
+function appUrlOk(url) {
+  return isDev ? url.startsWith(DEV_URL) : url.startsWith('file://');
+}
+
+/** Kiosk her zaman ANA monitörde tam ekran açılır (ikinci ekran / projeksiyon bağlı olsa bile) */
+function primaryBounds() {
+  return screen.getPrimaryDisplay().bounds;
+}
+
+/** Monitör takılıp çıkarılırsa / çözünürlük değişirse pencereyi ana monitöre geri taşı */
+function snapToPrimary(reason) {
+  if (!win || win.isDestroyed() || !kiosk) return;
+  const b = win.getBounds();
+  const p = primaryBounds();
+  if (b.x === p.x && b.y === p.y && b.width === p.width && b.height === p.height) return; // zaten doğru yerde: dokunma (titreme yok)
+  appLog(`ekran değişti (${reason}) → ana monitöre taşınıyor`);
+  win.setKiosk(false);
+  win.setBounds(primaryBounds());
+  win.setKiosk(true);
+  win.setAlwaysOnTop(true, 'screen-saver');
+}
+
+function createWindow() {
+  const pb = primaryBounds();
+  win = new BrowserWindow({
+    x: pb.x,
+    y: pb.y,
+    width: kiosk ? pb.width : 1920,
+    height: kiosk ? pb.height : 1080,
+    show: false, // beyaz parlama yok: ilk kare hazır olunca gösterilir
+    backgroundColor: '#070913',
+    kiosk,
+    fullscreen: kiosk,
+    frame: !kiosk,
+    autoHideMenuBar: true,
+    alwaysOnTop: kiosk,
+    title: 'Indie Core Launchpad',
+    // paketli uygulamada simge .exe'nin içindedir; geliştirmede build/icon.ico
+    ...(isDev ? { icon: path.join(__dirname, '..', 'build', 'icon.ico') } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      devTools: isDev, // üretimde DevTools tamamen kapalı
+      backgroundThrottling: false,
+      spellcheck: false,
+      autoplayPolicy: 'no-user-gesture-required',
+    },
+  });
+
+  if (kiosk) win.setAlwaysOnTop(true, 'screen-saver');
+
+  win.once('ready-to-show', () => {
+    appLog('pencere hazır');
+    if (selfTestDir) return; // servis testinde pencere gizli kalır
+    win.show();
+    win.focus();
+  });
+  if (selfTestDir) win.webContents.once('did-finish-load', () => setTimeout(runSelfTest, 7000));
+
+  // Alt+F4, pencere kapatma vb. → yalnızca PIN onaylı çıkışta izin verilir
+  win.on('close', (e) => {
+    appLog(`pencere kapatma isteği (izin: ${allowQuit || !kiosk})`);
+    if (!allowQuit && kiosk) e.preventDefault();
+  });
+  // Windows oturumu kapanıyor / bilgisayar kapanıyor: engelleme
+  win.on('session-end', () => {
+    allowQuit = true;
+  });
+
+  // klavye kilidi (üretim): kapatma, yenileme, yakınlaştırma, geliştirici araçları
+  win.webContents.on('before-input-event', (e, input) => {
+    if (!kiosk || input.type !== 'keyDown') return;
+    const k = input.key.toLowerCase();
+    const ctrl = input.control || input.meta;
+    const blocked =
+      (input.alt && k === 'f4') ||
+      k === 'f5' ||
+      k === 'f11' ||
+      k === 'f12' ||
+      (ctrl && ['w', 'r', 'p', 'n', 't', '+', '-', '=', '0'].includes(k)) ||
+      (ctrl && input.shift && ['i', 'j', 'c'].includes(k));
+    if (blocked) e.preventDefault();
+  });
+
+  // başka adrese gitme / yeni pencere açma yok
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!appUrlOk(url)) e.preventDefault();
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  // çökme kurtarma: sayfa çökerse / donarsa kendini yeniden yükler (veriler localStorage'da güvende)
+  win.webContents.on('render-process-gone', (_e, d) => {
+    appLog(`sayfa süreci bitti: ${d?.reason} (${d?.exitCode})`);
+    setTimeout(() => win && !win.isDestroyed() && load(), 1500);
+  });
+  win.on('unresponsive', () => {
+    appLog('pencere yanıt vermiyor');
+    setTimeout(() => win && !win.isDestroyed() && win.webContents.reload(), 8000);
+  });
+
+  load();
+}
+
+async function runSelfTest() {
+  const report = { version: app.getVersion(), packaged: app.isPackaged, userData: app.getPath('userData') };
+  try {
+    Object.assign(
+      report,
+      await win.webContents.executeJavaScript(`(async () => {
+        const c = document.createElement('canvas').getContext('webgl2');
+        const dbg = c && c.getExtension('WEBGL_debug_renderer_info');
+        const prev = localStorage.getItem('ic-launchpad-selftest');
+        localStorage.setItem('ic-launchpad-selftest', new Date().toISOString());
+        const wrongPin = await window.kioskApp.quit('0000');
+        return {
+          url: location.href.slice(0, 60),
+          webgl2: !!c,
+          gpu: dbg ? c.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null,
+          canvases: document.querySelectorAll('canvas').length,
+          fontsOk: document.fonts.check('700 40px Fredoka'),
+          demoOverlay: document.body.innerText.includes('TUŞUNA BAS'),
+          badge: document.body.innerText.includes('LAUNCH ZONE'),
+          bridge: !!window.kioskApp && window.kioskApp.isDesktop === true,
+          wrongPinRejected: wrongPin === false,
+          settingsStored: !!localStorage.getItem('ic-launchpad-settings-v1'),
+          previousRunMarker: prev,
+        };
+      })()`),
+    );
+    // gerçek klavye olayı: ESC duraklatma menüsünü açmalı, ikinci ESC kapatmalı (Electron kilidi ESC'yi engellemez)
+    const esc = () => {
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+    };
+    const menuText = () => win.webContents.executeJavaScript(`document.body.innerText.includes('DURAKLATILDI') && document.body.innerText.toLocaleUpperCase('tr').includes('OYUNDAN ÇIK')`);
+    win.webContents.focus();
+    esc();
+    await new Promise((r) => setTimeout(r, 700));
+    report.escOpensPauseMenu = await menuText();
+    esc();
+    await new Promise((r) => setTimeout(r, 700));
+    report.escClosesPauseMenu = !(await menuText());
+    const img = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(selfTestDir, 'selftest.png'), img.toPNG());
+  } catch (err) {
+    report.error = String(err);
+  }
+  // güncelleme uçtan uca testi (ICLP_UPDATE_URL verilmişse): kontrol → indir → sessiz kur → yeniden başlat
+  if (process.env.ICLP_UPDATE_URL) {
+    checkForUpdates();
+    const t0 = Date.now();
+    while (Date.now() - t0 < 90_000 && !['downloaded', 'not-available', 'error'].includes(updateStatus.state)) await new Promise((r) => setTimeout(r, 500));
+    report.update = updateStatus;
+    report.storageHash = await win.webContents.executeJavaScript(
+      `Object.keys(localStorage).filter(k=>k.startsWith('ic-launchpad')&&k!=='ic-launchpad-selftest').sort().map(k=>k+'='+localStorage.getItem(k)).join('|').length`,
+    );
+    fs.writeFileSync(path.join(selfTestDir, 'selftest.json'), JSON.stringify(report, null, 2));
+    if (updateStatus.state === 'downloaded') {
+      installUpdateNow();
+      return;
+    }
+  }
+  fs.writeFileSync(path.join(selfTestDir, 'selftest.json'), JSON.stringify(report, null, 2));
+  // gerçek çıkış yolu: doğru PIN ile köprü üzerinden
+  win.webContents.executeJavaScript(`window.kioskApp.quit('${ADMIN_PIN}')`).catch(() => {});
+  setTimeout(() => app.exit(3), 5000); // emniyet: kapanmazsa
+}
+
+function load() {
+  if (isDev) win.loadURL(DEV_URL);
+  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+}
+
+// Oyun içinden PIN onaylı çıkış (preload → window.kioskApp.quit)
+ipcMain.handle('kiosk:quit', (e, pin) => {
+  if (!appUrlOk(e.senderFrame?.url ?? '')) return false;
+  if (!ADMIN_PIN || String(pin) !== ADMIN_PIN) return false;
+  appLog('PIN onaylı çıkış');
+  allowQuit = true;
+  session.defaultSession.flushStorageData();
+  setTimeout(() => app.quit(), 400);
+  return true;
+});
+
+// Güncelleme köprüsü (yalnızca oyun sayfasından)
+const fromApp = (e) => appUrlOk(e.senderFrame?.url ?? '');
+ipcMain.handle('get-app-version', () => app.getVersion());
+ipcMain.handle('get-update-status', () => updateStatus);
+ipcMain.handle('check-for-updates', (e) => {
+  if (!fromApp(e)) return false;
+  checkForUpdates();
+  return true;
+});
+ipcMain.handle('install-update-now', (e) => (fromApp(e) ? installUpdateNow() : false));
+
+app.on('second-instance', () => {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
+
+// GPU süreci çökerse sahneyi yeniden kur
+app.on('child-process-gone', (_e, details) => {
+  appLog(`alt süreç bitti: ${details.type} ${details.reason} (${details.exitCode})`);
+  if (details.type === 'GPU' && win && !win.isDestroyed()) setTimeout(() => load(), 1500);
+});
+
+app.whenReady().then(() => {
+  // üretimde menü yok → varsayılan Ctrl+W / Ctrl+R / DevTools kısayolları da yok
+  if (!isDev) Menu.setApplicationMenu(null);
+  // çoklu monitör: ekran eklenir / çıkarılır / çözünürlüğü değişirse kiosk ana monitörde kalır
+  screen.on('display-added', () => snapToPrimary('eklendi'));
+  screen.on('display-removed', () => snapToPrimary('çıkarıldı'));
+  screen.on('display-metrics-changed', (_e, d, changed) => {
+    // yalnızca gerçek çözünürlük / konum değişimi (görev çubuğu çalışma alanı değişimleri yok sayılır)
+    if (d.id === screen.getPrimaryDisplay().id && changed.includes('bounds')) snapToPrimary('çözünürlük');
+  });
+  // ekran kararmasın / uykuya geçmesin
+  powerSaveBlocker.start('prevent-display-sleep');
+  // localStorage'ı düzenli olarak diske yaz (elektrik kesintisinde son oyunlar kaybolmasın)
+  setInterval(() => session.defaultSession.flushStorageData(), 5000);
+  createWindow();
+  if (!selfTestDir || process.env.ICLP_UPDATE_URL) setupUpdater();
+});
+
+app.on('before-quit', () => {
+  appLog(`kapanıyor (allowQuit=${allowQuit})`);
+  session.defaultSession.flushStorageData();
+});
+
+app.on('window-all-closed', () => {
+  appLog('tüm pencereler kapandı');
+  app.quit();
+});

@@ -1,0 +1,330 @@
+import { ADMIN_PIN, BRANDING_VERSION, DEFAULT_SETTINGS, STAGE_COUNT } from './defaults';
+import type { PlayLog, Settings, StageConfig } from './types';
+
+const SETTINGS_KEY = 'ic-launchpad-settings-v1';
+const LOGS_KEY = 'ic-launchpad-logs-v1';
+const MAX_LOGS = 50000;
+
+const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+
+const PENDING_KEY = 'ic-launchpad-pending-v1';
+const BAK = '.bak';
+const CREDITS_KEY = 'ic-launchpad-credits';
+const MUTED_KEY = 'ic-launchpad-muted';
+
+// ------------------------------------------------------------------ depolama sağlığı
+let storageError: string | null = null;
+const storageListeners = new Set<() => void>();
+export const getStorageError = () => storageError;
+export function subscribeStorage(cb: () => void) {
+  storageListeners.add(cb);
+  return () => {
+    storageListeners.delete(cb);
+  };
+}
+function setStorageError(msg: string | null) {
+  if (storageError === msg) return;
+  storageError = msg;
+  for (const l of storageListeners) l();
+}
+
+/**
+ * Güvenli yazım: önce mevcut değer ".bak" kopyasına alınır, sonra asıl anahtar yazılır.
+ * Kota dolarsa yedek kopyalar silinip tekrar denenir; yine olmazsa hata Admin'de gösterilir.
+ */
+function safeSet(key: string, value: string) {
+  try {
+    const prev = localStorage.getItem(key);
+    if (prev !== null) localStorage.setItem(key + BAK, prev);
+    localStorage.setItem(key, value);
+    setStorageError(null);
+    return true;
+  } catch {
+    try {
+      localStorage.removeItem(SETTINGS_KEY + BAK);
+      localStorage.removeItem(LOGS_KEY + BAK);
+      localStorage.setItem(key, value);
+      setStorageError('Depolama alanı azaldı: yedek kopyalar silindi. Logları dışa aktarıp temizlemeniz önerilir.');
+      return true;
+    } catch (e) {
+      console.error('Kayıt yazılamadı', key, e);
+      setStorageError('DEPOLAMA DOLU — kayıt yazılamadı! Admin → Sistem → Yedekle, ardından logları temizleyin.');
+      return false;
+    }
+  }
+}
+
+/** Ana kayıt bozuksa son sağlam ".bak" kopyasından oku */
+function safeGetJSON<T>(key: string): T | null {
+  for (const k of [key, key + BAK]) {
+    try {
+      const raw = localStorage.getItem(k);
+      if (raw === null) continue;
+      return JSON.parse(raw) as T;
+    } catch {
+      console.warn('Bozuk kayıt atlandı:', k);
+    }
+  }
+  return null;
+}
+
+function mergeSettings(parsed: Partial<Settings>): Settings {
+  const merged: Settings = { ...clone(DEFAULT_SETTINGS), ...parsed };
+  const stages: StageConfig[] = [];
+  for (let i = 0; i < STAGE_COUNT; i++) {
+    stages.push({ ...DEFAULT_SETTINGS.stages[i], ...(parsed.stages?.[i] ?? {}) });
+  }
+  merged.stages = stages;
+  merged.backupPrize = { ...DEFAULT_SETTINGS.backupPrize, ...(parsed.backupPrize ?? {}) };
+  // PIN sabittir: eski kayıtlı PIN veya yedekten gelen PIN her zaman derlemedeki ADMIN_PIN'e eşitlenir
+  merged.pin = ADMIN_PIN;
+  // eski sürümden kalan rozet metinleri (örn. "INDIE CORE LAUNCHPAD" / "FUAYE ÖDÜL ROKETİ" / indiecore.gg) → yeni varsayılanlar.
+  // Yalnızca bir kez; sonrasında Admin'den yapılan değişiklikler korunur.
+  if ((parsed.brandingV ?? 1) < BRANDING_VERSION) {
+    merged.title = DEFAULT_SETTINGS.title;
+    merged.subtitle = DEFAULT_SETTINGS.subtitle;
+    merged.domain = DEFAULT_SETTINGS.domain;
+    merged.tagline = DEFAULT_SETTINGS.tagline;
+    merged.brandingV = BRANDING_VERSION;
+  }
+  return merged;
+}
+
+export function loadSettings(): Settings {
+  const parsed = safeGetJSON<Partial<Settings>>(SETTINGS_KEY);
+  if (!parsed) return clone(DEFAULT_SETTINGS);
+  const s = mergeSettings(parsed);
+  // eski PIN kayıtlıysa düzeltilmiş ayarları hemen kalıcı yaz (senkronizasyon)
+  if (parsed.pin !== ADMIN_PIN || parsed.brandingV !== s.brandingV) saveSettings(s);
+  return s;
+}
+
+export function saveSettings(s: Settings) {
+  safeSet(SETTINGS_KEY, JSON.stringify(s));
+}
+
+export function resetSettings(): Settings {
+  const s = clone(DEFAULT_SETTINGS);
+  saveSettings(s);
+  return s;
+}
+
+export function loadLogs(): PlayLog[] {
+  const l = safeGetJSON<PlayLog[]>(LOGS_KEY);
+  return Array.isArray(l) ? l : [];
+}
+
+export function appendLog(log: PlayLog) {
+  const logs = loadLogs();
+  if (logs.some((l) => l.id === log.id)) return; // tekrar yazım güvenli (idempotent)
+  logs.push(log);
+  if (logs.length > MAX_LOGS) logs.splice(0, logs.length - MAX_LOGS);
+  safeSet(LOGS_KEY, JSON.stringify(logs));
+}
+
+/**
+ * Oyun sonucunu çökme-güvenli kaydet: önce tek bir "bekleyen işlem" kaydı yazılır,
+ * sonra log + ayarlar (stok) yazılır, en son bekleyen kayıt silinir.
+ * Arada elektrik kesilirse açılışta recoverPendingWrite() işlemi tamamlar (log ↔ stok tutarlı kalır).
+ */
+export function commitGame(log: PlayLog, settings: Settings) {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ log, settings }));
+  } catch {
+    /* bekleyen kayıt yazılamasa da asıl yazımı dene */
+  }
+  appendLog(log);
+  saveSettings(settings);
+  try {
+    localStorage.removeItem(PENDING_KEY);
+  } catch {
+    /* yoksay */
+  }
+}
+
+export function recoverPendingWrite() {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY);
+    if (!raw) return false;
+    const { log, settings } = JSON.parse(raw) as { log: PlayLog; settings: Settings };
+    if (log && !loadLogs().some((l) => l.id === log.id)) appendLog(log);
+    if (settings) saveSettings(mergeSettings(settings));
+    localStorage.removeItem(PENDING_KEY);
+    console.info('Yarım kalan kayıt tamamlandı:', log?.id);
+    return true;
+  } catch (e) {
+    console.error('Bekleyen kayıt kurtarılamadı', e);
+    return false;
+  }
+}
+
+/** Kiosk verilerinin kapladığı alan (karakter) */
+export function storageUsage() {
+  let chars = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i)!;
+    if (k.startsWith('ic-launchpad')) chars += k.length + (localStorage.getItem(k)?.length ?? 0);
+  }
+  return chars;
+}
+
+// ------------------------------------------------------------------ tam yedek / geri yükleme
+export interface FullBackup {
+  app: 'indie-core-launchpad';
+  version: 1;
+  exportedAt: string;
+  settings: Settings;
+  logs: PlayLog[];
+  credits: number;
+  muted: boolean;
+}
+
+/** Tüm ayarlar (PIN dahil), stoklar, loglar, hak sayısı → JSON dosyası */
+export function downloadFullBackup() {
+  const data: FullBackup = {
+    app: 'indie-core-launchpad',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    settings: loadSettings(),
+    logs: loadLogs(),
+    credits: Number(localStorage.getItem(CREDITS_KEY)) || 0,
+    muted: localStorage.getItem(MUTED_KEY) === '1',
+  };
+  download(`launchpad-YEDEK-${stamp()}.json`, JSON.stringify(data), 'application/json');
+}
+
+/** Yedek dosyasını doğrula; hatalıysa açıklayıcı mesaj fırlatır */
+export function parseFullBackup(text: string): FullBackup {
+  let d: Partial<FullBackup>;
+  try {
+    d = JSON.parse(text);
+  } catch {
+    throw new Error('Dosya okunamadı (geçerli bir JSON değil).');
+  }
+  if (d.app !== 'indie-core-launchpad' || !d.settings || typeof d.settings !== 'object' || !Array.isArray(d.settings.stages) || !Array.isArray(d.logs)) {
+    throw new Error('Bu bir Indie Core Launchpad yedek dosyası değil.');
+  }
+  if (!d.settings.stages.every((st) => st && typeof st === 'object')) throw new Error('Yedek dosyası bozuk (durak ayarları okunamadı).');
+  // bozuk / yarım log satırları atlanır (istatistik ve limit hesapları çökmesin)
+  d.logs = d.logs.filter((l) => !!l && typeof l === 'object' && typeof l.id === 'string' && typeof l.ts === 'number' && Number.isFinite(l.ts));
+  return d as FullBackup;
+}
+
+/** Yedeği bu bilgisayara yaz (mevcut veriler değişir; çağıran onay almalı) */
+export function restoreFullBackup(b: FullBackup) {
+  const s = mergeSettings(b.settings);
+  safeSet(SETTINGS_KEY, JSON.stringify(s));
+  safeSet(LOGS_KEY, JSON.stringify(b.logs.slice(-MAX_LOGS)));
+  localStorage.setItem(CREDITS_KEY, String(Math.max(0, Number(b.credits) || 0)));
+  localStorage.setItem(MUTED_KEY, b.muted ? '1' : '0');
+}
+
+export function clearLogs() {
+  safeSet(LOGS_KEY, '[]');
+}
+
+/** Verilen durak için son X ms içinde kazanılan ödül sayısı */
+export function winsSince(logs: PlayLog[], stageNo: number, since: number) {
+  let n = 0;
+  for (let i = logs.length - 1; i >= 0; i--) {
+    const l = logs[i];
+    if (l.ts < since) break;
+    if (l.prizeStage === stageNo) n++;
+  }
+  return n;
+}
+
+function startOfToday() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** Büyük ödül zaman kilidi (Durak 7 ve 8): son kazanımdan beri kalan süre (ms), kilit yoksa 0 */
+export function cooldownLeftMs(settings: Settings, logs: PlayLog[], stageNo: number, now = Date.now()) {
+  const min = settings.bigCooldownMin ?? 0;
+  if (min <= 0 || stageNo < 7) return 0;
+  for (let i = logs.length - 1; i >= 0; i--) {
+    const l = logs[i];
+    if (now - l.ts > min * 60_000) break;
+    if (l.prizeStage === stageNo) return Math.max(0, min * 60_000 - (now - l.ts));
+  }
+  return 0;
+}
+
+/** Ödül şu an verilebilir mi? (stok + günlük/saatlik limit + büyük ödül zaman kilidi) */
+export function isPrizeAvailable(settings: Settings, logs: PlayLog[], stageNo: number) {
+  const st = settings.stages[stageNo - 1];
+  if (!st || st.stock <= 0) return false;
+  if (cooldownLeftMs(settings, logs, stageNo) > 0) return false;
+  if (st.maxPerDay > 0 && winsSince(logs, stageNo, startOfToday()) >= st.maxPerDay) return false;
+  if (st.maxPerHour > 0 && winsSince(logs, stageNo, Date.now() - 3600_000) >= st.maxPerHour) return false;
+  return true;
+}
+
+export interface ResolvedPrize {
+  /** verilen durak ödülü (1-8) ya da null */
+  stage: number | null;
+  /** yedek / sürpriz havuzdan mı */
+  backup: boolean;
+}
+
+/**
+ * Ödülü çözümle (kademeli yedek mantığı):
+ *  - ödül verilebiliyorsa → o durak
+ *  - fallback → stokta olan en yakın alt durak
+ *  - backup   → yedek/sürpriz havuz (stok varsa), yoksa en yakın alt durak
+ *  - block    → yok (durak zaten geçilemez durumdaydı)
+ */
+export function resolvePrize(settings: Settings, logs: PlayLog[], stageNo: number): ResolvedPrize {
+  if (stageNo < 1) return { stage: null, backup: false };
+  if (isPrizeAvailable(settings, logs, stageNo)) return { stage: stageNo, backup: false };
+  const lower = () => {
+    for (let s = stageNo - 1; s >= 1; s--) if (isPrizeAvailable(settings, logs, s)) return s;
+    return null;
+  };
+  if (settings.outOfStock === 'fallback') return { stage: lower(), backup: false };
+  if (settings.outOfStock === 'backup') {
+    if ((settings.backupPrize?.stock ?? 0) > 0) return { stage: null, backup: true };
+    return { stage: lower(), backup: false };
+  }
+  return { stage: null, backup: false };
+}
+
+export function exportJSON(logs: PlayLog[], settings: Settings) {
+  const data = { exportedAt: new Date().toISOString(), settings: { ...settings, pin: '****' }, logs };
+  download(`launchpad-${stamp()}.json`, JSON.stringify(data, null, 2), 'application/json');
+}
+
+export function exportCSV(logs: PlayLog[]) {
+  const head = ['id', 'tarih', 'oyuncu', 'stamp', 'gecilen_durak', 'yandigi_durak', 'odulu_aldi', 'zirve', 'odul_durak', 'odul', 'mod', 'turbo', 'yedek_odul'];
+  const esc = (v: unknown) => {
+    const s = v === null || v === undefined ? '' : String(v);
+    return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const rows = logs.map((l) =>
+    [l.id, new Date(l.ts).toLocaleString('tr-TR'), l.player, l.stamps, l.passed, l.failedAt ?? '', l.cashedOut ? 'evet' : 'hayir', l.summit ? 'evet' : 'hayir', l.prizeStage ?? '', l.prizeName ?? '', l.mode === 'safe' ? 'A-Guvenli' : 'B-Risk', l.turbo ? 'evet' : 'hayir', l.backup ? 'evet' : 'hayir']
+      .map(esc)
+      .join(','),
+  );
+  // BOM: Excel Türkçe karakterleri doğru okusun
+  download(`launchpad-${stamp()}.csv`, '﻿' + [head.join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
+}
+
+function stamp() {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+function download(name: string, content: string, type: string) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
