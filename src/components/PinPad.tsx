@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
+import { verifyAdminPin } from '../lib/pin';
 
 interface Props {
-  pin: string;
-  onSuccess: () => void;
+  /** doğru PIN girildi; doğrulanan PIN, onu tekrar doğrulayan çıkış akışına (Electron / kiosk sunucusu) aktarılabilir */
+  onSuccess: (pin: string) => void;
   onCancel: () => void;
   /** ekran başlığı (varsayılan: YÖNETİCİ PIN) */
   title?: string;
@@ -11,23 +12,35 @@ interface Props {
   extra?: ReactNode;
 }
 
-export function PinPad({ pin, onSuccess, onCancel, title = 'YÖNETİCİ PIN', extra }: Props) {
+export function PinPad({ onSuccess, onCancel, title = 'YÖNETİCİ PIN', extra }: Props) {
   const [value, setValue] = useState('');
   const [error, setError] = useState(false);
+  const checking = useRef(false);
 
   const push = useCallback((d: string) => {
     setError(false);
     setValue((v) => (v + d).slice(0, 4));
   }, []);
 
+  // 4 hane girilince SHA-256 özeti ile doğrula (PIN'in düz metni kodda yok); rakamlar ekranda hiç gösterilmez (yalnızca ••••)
   useEffect(() => {
-    if (value.length < 4) return;
-    if (value === pin) onSuccess();
-    else {
-      setError(true);
-      setValue('');
-    }
-  }, [value, pin, onSuccess]);
+    if (value.length < 4 || checking.current) return;
+    checking.current = true;
+    let alive = true;
+    void verifyAdminPin(value).then((ok) => {
+      checking.current = false;
+      if (!alive) return;
+      if (ok) onSuccess(value);
+      else {
+        setError(true);
+        setValue('');
+      }
+    });
+    return () => {
+      alive = false;
+      checking.current = false;
+    };
+  }, [value, onSuccess]);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {

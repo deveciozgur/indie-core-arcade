@@ -72,7 +72,6 @@ export interface Settings {
   graceMs: number;
   /** Bekleme ekranında dikkat çekici uzay uğultusu + sonar ping */
   attractSound: boolean;
-  pin: string;
   stages: StageConfig[];
 }
 

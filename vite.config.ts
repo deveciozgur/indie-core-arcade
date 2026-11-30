@@ -3,17 +3,17 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
 import { kioskExitPlugin } from './kiosk-exit-plugin';
-import { ADMIN_PIN } from './src/lib/defaults';
+import { ADMIN_PIN_SHA256 } from './src/lib/defaults';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
-/** Paketlenmiş uygulamada Electron ana işlemi PIN'i buradan okur (electron/main.cjs → readAdminPin); kaynağı ADMIN_PIN sabiti */
-function adminPinAsset(pin: string): Plugin {
+/** Paketlenmiş uygulamada Electron ana işlemi PIN özetini buradan okur (electron/main.cjs → readAdminPinHash); düz PIN yok */
+function adminPinAsset(sha256: string): Plugin {
   return {
     name: 'admin-pin-asset',
     apply: 'build',
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'admin-pin.json', source: JSON.stringify({ pin }) });
+      this.emitFile({ type: 'asset', fileName: 'admin-pin.json', source: JSON.stringify({ sha256 }) });
     },
   };
 }
@@ -24,8 +24,8 @@ export default defineConfig(() => {
     base: './',
     // Admin panelinde gösterilen sürüm (tarayıcı modunda; masaüstünde app.getVersion kullanılır)
     define: { __APP_VERSION__: JSON.stringify(pkg.version) },
-    // PIN tek kaynaktan (src/lib/defaults.ts → ADMIN_PIN = '7921'): Chrome-kiosk çıkış uç noktası + Electron için dist/admin-pin.json
-    plugins: [react(), tailwindcss(), kioskExitPlugin(ADMIN_PIN), adminPinAsset(ADMIN_PIN)],
+    // PIN yalnızca SHA-256 özeti olarak (src/lib/defaults.ts → ADMIN_PIN_SHA256): Chrome-kiosk çıkış uç noktası + Electron için dist/admin-pin.json
+    plugins: [react(), tailwindcss(), kioskExitPlugin(ADMIN_PIN_SHA256), adminPinAsset(ADMIN_PIN_SHA256)],
     server: {
       port: 5173,
       host: true,

@@ -22,7 +22,6 @@ import type { GameResult, StageRuntime } from './game/engine';
 import { buildRuntime, settleResult } from './game/runtime';
 import { audio } from './lib/audio';
 import { Scene3D } from './three/Scene3D';
-import { ADMIN_PIN } from './lib/defaults';
 import { commitGame, loadLogs, loadSettings, resetSettings, saveSettings } from './lib/store';
 import type { PlayLog, PlayerInfo, Settings } from './lib/types';
 
@@ -55,6 +54,8 @@ export default function App() {
   pausedRef.current = paused;
   // menüden "Masaüstüne Dön": PIN doğruysa onay ekranı olmadan doğrudan çıkış
   const exitDirect = useRef(false);
+  // çıkış akışında girilen (doğrulanmış) PIN — yalnızca bellekte, çıkış isteğine eklenmek için
+  const exitPin = useRef('');
   // Turbo Boost: bu oyun için / görevli tarafından verilmiş bekleyen hak
   const [turbo, setTurbo] = useState(false);
   const [staffTurbo, setStaffTurbo] = useState(false);
@@ -354,7 +355,7 @@ export default function App() {
       {/* gizli köşe: 2 sn içinde 5 tık */}
       <div className="absolute right-0 top-0 z-30 h-[120px] w-[120px]" onMouseDown={onCornerClick} />
 
-      {admin === 'pin' && <PinPad pin={ADMIN_PIN} title="Ayarlar İçin PIN Girin" onSuccess={() => setAdmin('open')} onCancel={() => setAdmin('closed')} />}
+      {admin === 'pin' && <PinPad title="Ayarlar İçin PIN Girin" onSuccess={() => setAdmin('open')} onCancel={() => setAdmin('closed')} />}
       {admin === 'open' && (
         <AdminPanel
           settings={settings}
@@ -370,9 +371,11 @@ export default function App() {
       )}
       {admin === 'exitpin' && (
         <PinPad
-          pin={ADMIN_PIN}
           title="Oyundan Çıkmak İçin PIN Girin"
-          onSuccess={() => setAdmin(exitDirect.current ? 'exitnow' : 'exit')}
+          onSuccess={(p) => {
+            exitPin.current = p; // doğrulanmış PIN çıkış isteğine eklenir (Electron / kiosk sunucusu tekrar doğrular)
+            setAdmin(exitDirect.current ? 'exitnow' : 'exit');
+          }}
           onCancel={() => {
             exitDirect.current = false;
             setAdmin('closed');
@@ -381,9 +384,11 @@ export default function App() {
       )}
       {(admin === 'exit' || admin === 'exitnow') && (
         <ExitKiosk
+          pin={exitPin.current}
           autoConfirm={admin === 'exitnow'}
           onCancel={() => {
             exitDirect.current = false;
+            exitPin.current = '';
             setAdmin('closed');
           }}
         />

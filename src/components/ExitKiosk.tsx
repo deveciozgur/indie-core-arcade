@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ADMIN_PIN } from '../lib/defaults';
 import { desktop } from '../lib/desktop';
 
 type Status = 'ask' | 'closing' | 'failed';
@@ -10,14 +9,14 @@ type Status = 'ask' | 'closing' | 'failed';
  * "Evet, Kapat" → yerel sunucuya POST /__kiosk/exit; sunucu kiosk tarayıcısını kapatır ve başlatıcıya "yeniden açma" der.
  * Sunucu yoksa (ör. normal tarayıcıda açıldıysa) ekrana elle kapatma talimatı gelir.
  */
-export function ExitKiosk({ onCancel, autoConfirm = false }: { onCancel: () => void; autoConfirm?: boolean }) {
+export function ExitKiosk({ pin, onCancel, autoConfirm = false }: { pin: string; onCancel: () => void; autoConfirm?: boolean }) {
   const [status, setStatus] = useState<Status>('ask');
 
   const confirmExit = async () => {
     setStatus('closing');
     // Masaüstü uygulaması (Electron): ana süreç PIN'i doğrular ve uygulamayı kapatır
     if (desktop) {
-      const ok = await desktop.quit(ADMIN_PIN).catch(() => false);
+      const ok = await desktop.quit(pin).catch(() => false);
       if (!ok) setStatus('failed');
       return;
     }
@@ -25,7 +24,7 @@ export function ExitKiosk({ onCancel, autoConfirm = false }: { onCancel: () => v
       const r = await fetch('/__kiosk/exit', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ pin: ADMIN_PIN }),
+        body: JSON.stringify({ pin }),
       });
       if (!r.ok) throw new Error(String(r.status));
       // tarayıcı sunucu tarafından kapatılacak; yedek olarak pencereyi kapatmayı da dene

@@ -13,23 +13,26 @@
 const { app, BrowserWindow, Menu, ipcMain, powerSaveBlocker, screen, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { autoUpdater } = require('electron-updater');
 
-// Yönetici PIN'i (sunucu tarafı doğrulama) — sabit 7921. Tek kaynak src/lib/defaults.ts → ADMIN_PIN; derlemede bu sabitten
-// dist/admin-pin.json üretilir (vite.config.ts). Geliştirmede (dist yokken) electron/dev.mjs aynı sabiti ortam değişkeniyle geçirir.
-// Okunamazsa boş kalır ve PIN'li çıkış reddedilir (kiosk açık kalır, güvenli taraf).
-function readAdminPin() {
+// Yönetici PIN'i (sunucu tarafı doğrulama). Düz metin YOK: yalnızca SHA-256 özeti (tek kaynak src/lib/defaults.ts →
+// ADMIN_PIN_SHA256; derlemede dist/admin-pin.json içine yazılır). Geliştirmede (dist yokken) electron/dev.mjs özeti ortam
+// değişkeniyle geçirir. Okunamazsa boş kalır ve PIN'li çıkış reddedilir (kiosk açık kalır, güvenli taraf).
+const isSha256 = (h) => /^[0-9a-f]{64}$/.test(String(h));
+function readAdminPinHash() {
   try {
-    const { pin } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'dist', 'admin-pin.json'), 'utf8'));
-    if (/^\d{4}$/.test(String(pin))) return String(pin);
+    const { sha256 } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'dist', 'admin-pin.json'), 'utf8'));
+    if (isSha256(sha256)) return String(sha256);
   } catch {
     /* geliştirme modunda dist yok */
   }
   // yalnızca geliştirme modunda (electron:dev); paketlenmiş uygulamada ortam değişkeni PIN'i değiştiremez
-  const env = process.env.ELECTRON_DEV_URL ? (process.env.ICLP_ADMIN_PIN ?? '') : '';
-  return /^\d{4}$/.test(env) ? env : '';
+  const env = process.env.ELECTRON_DEV_URL ? (process.env.ICLP_ADMIN_PIN_SHA256 ?? '') : '';
+  return isSha256(env) ? env : '';
 }
-const ADMIN_PIN = readAdminPin();
+const ADMIN_PIN_HASH = readAdminPinHash();
+const pinMatches = (pin) => !!ADMIN_PIN_HASH && /^\d{4}$/.test(String(pin)) && createHash('sha256').update(String(pin)).digest('hex') === ADMIN_PIN_HASH;
 const DEV_URL = process.env.ELECTRON_DEV_URL || '';
 const isDev = !!DEV_URL;
 // Servis testi: `IndieCoreLaunchpad.exe --selftest=<klasör>` → gizli pencerede açılır, WebGL / demo / çıkış köprüsü /
@@ -65,7 +68,7 @@ function appLog(line) {
   }
 }
 appLog(`başlatılıyor v${app.getVersion()} args=${JSON.stringify(process.argv.slice(1))}`);
-if (!ADMIN_PIN) appLog("UYARI: yönetici PIN'i okunamadı (dist/admin-pin.json); PIN'li çıkış devre dışı");
+if (!ADMIN_PIN_HASH) appLog("UYARI: yönetici PIN özeti okunamadı (dist/admin-pin.json); PIN'li çıkış devre dışı");
 
 // tek örnek: ikona ikinci kez tıklanırsa mevcut pencere öne gelir
 if (!app.requestSingleInstanceLock()) {
@@ -334,8 +337,14 @@ async function runSelfTest() {
     }
   }
   fs.writeFileSync(path.join(selfTestDir, 'selftest.json'), JSON.stringify(report, null, 2));
-  // gerçek çıkış yolu: doğru PIN ile köprü üzerinden
-  win.webContents.executeJavaScript(`window.kioskApp.quit('${ADMIN_PIN}')`).catch(() => {});
+  // çıkış: servis testi PIN'i bilmez (kodda düz PIN yok). ICLP_SELFTEST_PIN verilmişse gerçek PIN'li köprü yolu denenir;
+  // verilmemişse doğrudan kapanır.
+  const testPin = process.env.ICLP_SELFTEST_PIN;
+  if (testPin) win.webContents.executeJavaScript(`window.kioskApp.quit(${JSON.stringify(testPin)})`).catch(() => {});
+  else {
+    allowQuit = true;
+    app.quit();
+  }
   setTimeout(() => app.exit(3), 5000); // emniyet: kapanmazsa
 }
 
@@ -347,7 +356,7 @@ function load() {
 // Oyun içinden PIN onaylı çıkış (preload → window.kioskApp.quit)
 ipcMain.handle('kiosk:quit', (e, pin) => {
   if (!appUrlOk(e.senderFrame?.url ?? '')) return false;
-  if (!ADMIN_PIN || String(pin) !== ADMIN_PIN) return false;
+  if (!pinMatches(pin)) return false;
   appLog('PIN onaylı çıkış');
   allowQuit = true;
   session.defaultSession.flushStorageData();

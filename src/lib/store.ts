@@ -1,4 +1,4 @@
-import { ADMIN_PIN, BRANDING_VERSION, DEFAULT_SETTINGS, STAGE_COUNT } from './defaults';
+import { BRANDING_VERSION, DEFAULT_SETTINGS, STAGE_COUNT } from './defaults';
 import type { PlayLog, Settings, StageConfig } from './types';
 
 const SETTINGS_KEY = 'ic-launchpad-settings-v1';
@@ -76,8 +76,8 @@ function mergeSettings(parsed: Partial<Settings>): Settings {
   }
   merged.stages = stages;
   merged.backupPrize = { ...DEFAULT_SETTINGS.backupPrize, ...(parsed.backupPrize ?? {}) };
-  // PIN sabittir: eski kayıtlı PIN veya yedekten gelen PIN her zaman derlemedeki ADMIN_PIN'e eşitlenir
-  merged.pin = ADMIN_PIN;
+  // PIN ayarlarda tutulmaz (yalnızca kodda SHA-256 özeti var): eski kayıtlardan / yedekten gelen PIN alanı atılır
+  delete (merged as Settings & { pin?: unknown }).pin;
   // eski sürümden kalan rozet metinleri (örn. "INDIE CORE LAUNCHPAD" / "FUAYE ÖDÜL ROKETİ" / indiecore.gg) → yeni varsayılanlar.
   // Yalnızca bir kez; sonrasında Admin'den yapılan değişiklikler korunur.
   if ((parsed.brandingV ?? 1) < BRANDING_VERSION) {
@@ -95,7 +95,7 @@ export function loadSettings(): Settings {
   if (!parsed) return clone(DEFAULT_SETTINGS);
   const s = mergeSettings(parsed);
   // eski PIN kayıtlıysa düzeltilmiş ayarları hemen kalıcı yaz (senkronizasyon)
-  if (parsed.pin !== ADMIN_PIN || parsed.brandingV !== s.brandingV) saveSettings(s);
+  if ('pin' in parsed || parsed.brandingV !== s.brandingV) saveSettings(s);
   return s;
 }
 
@@ -292,7 +292,7 @@ export function resolvePrize(settings: Settings, logs: PlayLog[], stageNo: numbe
 }
 
 export function exportJSON(logs: PlayLog[], settings: Settings) {
-  const data = { exportedAt: new Date().toISOString(), settings: { ...settings, pin: '****' }, logs };
+  const data = { exportedAt: new Date().toISOString(), settings, logs };
   download(`launchpad-${stamp()}.json`, JSON.stringify(data, null, 2), 'application/json');
 }
 

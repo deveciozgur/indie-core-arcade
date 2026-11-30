@@ -1,13 +1,13 @@
 import type { Settings, StageConfig } from './types';
 
 /**
- * Yönetici PIN'i — KURAL: her zaman 7921, sabittir ve değiştirilmez.
- * Tüm PIN noktalarının TEK kaynağı: Ayarlar (admin paneli), Oyundan Çık / Ctrl+Shift+Q, şampiyon ekranı görevli onayı,
- * Chrome-kiosk çıkış uç noktası (kiosk-exit-plugin) ve Electron ana süreci (derlemede bu sabitten dist/admin-pin.json üretilir).
- * Panelde PIN değiştirme seçeneği yoktur; localStorage'daki, yedekten gelen ya da fabrika ayarına dönen değer
- * her yüklemede bu sabite eşitlenir (store.ts → mergeSettings / resetSettings).
+ * Yönetici PIN'i — KURAL: geçerli PIN sabittir ve değiştirilmez; düz metni kaynak kodda TUTULMAZ (repo herkese açık).
+ * Yalnızca SHA-256 özeti saklanır; tüm PIN noktaları bununla doğrular: Ayarlar (admin paneli), Oyundan Çık / Ctrl+Shift+Q,
+ * şampiyon ekranı görevli onayı (src/lib/pin.ts → verifyAdminPin), Chrome-kiosk çıkış uç noktası (kiosk-exit-plugin) ve
+ * Electron ana süreci (derlemede bu özetten dist/admin-pin.json üretilir). Panelde PIN değiştirme seçeneği yoktur;
+ * yedekten geri yükleme ve fabrika ayarı PIN'i etkilemez (ayarlarda PIN alanı yoktur).
  */
-export const ADMIN_PIN = '7921';
+export const ADMIN_PIN_SHA256 = 'd66b138c54ab92e2b9c23cff02db4961c4a4c905b1d71b4fc93a3e64a3919f13';
 
 /** Rozet metinleri değiştiğinde artırılır → eski kayıtlı başlık/alt başlık/alan adı/sağ yazı bir kez yeni varsayılanlarla değiştirilir */
 export const BRANDING_VERSION = 2;
@@ -58,7 +58,6 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.8,
   attractSound: true,
   graceMs: 18,
-  pin: ADMIN_PIN,
   stages: DEFAULT_STAGES,
 };
 

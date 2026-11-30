@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -32,7 +33,7 @@ function isLoopback(addr: string | undefined) {
   return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
 }
 
-function handler(root: string, adminPin: string) {
+function handler(root: string, adminPinSha256: string) {
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     if ((req.url ?? '').split('?')[0] !== '/__kiosk/exit') return next();
     const json = (code: number, body: object) => {
@@ -55,7 +56,8 @@ function handler(root: string, adminPin: string) {
       } catch {
         /* geçersiz gövde */
       }
-      if (pin !== adminPin) return json(401, { ok: false });
+      // PIN düz metin olarak tutulmaz: gelen PIN'in SHA-256 özeti karşılaştırılır
+      if (!/^\d{4}$/.test(pin) || createHash('sha256').update(pin).digest('hex') !== adminPinSha256) return json(401, { ok: false });
       try {
         writeFileSync(path.join(root, EXIT_FLAG), new Date().toISOString());
       } catch {
@@ -68,7 +70,7 @@ function handler(root: string, adminPin: string) {
   };
 }
 
-export function kioskExitPlugin(adminPin: string): Plugin {
+export function kioskExitPlugin(adminPinSha256: string): Plugin {
   let root = process.cwd();
   return {
     name: 'kiosk-exit',
@@ -76,10 +78,10 @@ export function kioskExitPlugin(adminPin: string): Plugin {
       root = c.root;
     },
     configureServer(server) {
-      server.middlewares.use(handler(root, adminPin));
+      server.middlewares.use(handler(root, adminPinSha256));
     },
     configurePreviewServer(server) {
-      server.middlewares.use(handler(root, adminPin));
+      server.middlewares.use(handler(root, adminPinSha256));
     },
   };
 }

@@ -322,7 +322,7 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
                 <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-[14px] text-white/60">Stok bitince davranışı, yedek ödül, büyük ödül kilidi ve Turbo Boost → <b className="text-white">Ekonomi & Denge</b> sekmesinde.</div>
                 <div className="text-[22px] font-bold text-neon-orange pt-4">Güvenlik</div>
                 <Field label="Yönetici PIN">
-                  <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-[15px] text-white/70">PIN sabittir (<b className="text-white">7921</b>) ve değiştirilemez: panel, yedekten geri yükleme ve fabrika ayarına dönüş PIN'i etkilemez.</div>
+                  <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-[15px] text-white/70">PIN sabittir ve değiştirilemez: panel, yedekten geri yükleme ve fabrika ayarına dönüş PIN'i etkilemez.</div>
                 </Field>
               </div>
             </div>

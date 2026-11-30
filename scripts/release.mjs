@@ -8,7 +8,7 @@
  *   npm run ship -- 1.3.0        → belirli sürüm
  *   npm run ship -- --dry-run    → hiçbir şeyi değiştirmeden planı göster
  *
- * Ön kontrol: yönetici PIN'i sabit 7921 olmalı (kod + derlenen paket); değilse yayın yapılmaz.
+ * Ön kontrol: yönetici PIN'inin SHA-256 özeti beklenen sabit değer olmalı (kod + derlenen paket); değilse yayın yapılmaz.
  * Adımlar: ön kontroller → sürümü yükselt → npm run build:win → dosyaları doğrula
  *          → commit "chore(release): vX.Y.Z" + tag → push → gh release create (Latest) → yayını doğrula
  * Derleme başarısız olursa package.json geri alınır; commit / tag / push yapılmaz.
@@ -95,11 +95,12 @@ const behind = parseInt(tryRun('git', ['rev-list', '--count', 'HEAD..origin/main
 if (behind > 0) fail(`Yerel main, origin/main'in ${behind} commit gerisinde.`, 'git pull --ff-only');
 ok('main dalı temiz ve güncel');
 
-// KURAL: yönetici PIN'i her zaman 7921 (tek kaynak: src/lib/defaults.ts → ADMIN_PIN). Farklıysa yayın yapılmaz.
-const FIXED_PIN = '7921';
-const pinInCode = readFileSync('src/lib/defaults.ts', 'utf8').match(/export const ADMIN_PIN\s*=\s*'(\d{4})'/)?.[1];
-if (pinInCode !== FIXED_PIN) fail(`Yönetici PIN'i kuralı ihlal edildi: src/lib/defaults.ts → ADMIN_PIN '${FIXED_PIN}' olmalı.`, `export const ADMIN_PIN = '${FIXED_PIN}';`);
-ok(`Yönetici PIN'i sabit: ${FIXED_PIN} (src/lib/defaults.ts)`);
+// KURAL: yönetici PIN'i sabittir; kodda yalnızca SHA-256 özeti bulunur (src/lib/defaults.ts → ADMIN_PIN_SHA256).
+// Özet bu beklenen değerden farklıysa (PIN değişmiş demektir) yayın yapılmaz. Düz PIN hiçbir dosyada geçmemeli.
+const FIXED_PIN_SHA256 = 'd66b138c54ab92e2b9c23cff02db4961c4a4c905b1d71b4fc93a3e64a3919f13';
+const hashInCode = readFileSync('src/lib/defaults.ts', 'utf8').match(/export const ADMIN_PIN_SHA256\s*=\s*'([0-9a-f]{64})'/)?.[1];
+if (hashInCode !== FIXED_PIN_SHA256) fail("Yönetici PIN'i kuralı ihlal edildi: src/lib/defaults.ts → ADMIN_PIN_SHA256 beklenen özetle aynı olmalı (PIN sabittir).");
+ok("Yönetici PIN'i sabit (kodda yalnızca SHA-256 özeti)");
 
 // ── 2) yeni sürüm ──────────────────────────────────────────────────────────
 // taban = en son YAYINLANAN sürüm (GitHub Release veya yerel etiket) → aynı sürüm iki kez yayınlanmaz.
@@ -139,17 +140,17 @@ for (const f of files) if (!existsSync(f)) fail(`Eksik dosya: ${f}`);
 const yml = readFileSync('release/latest.yml', 'utf8');
 const sha = createHash('sha512').update(readFileSync(exe)).digest('base64');
 if (!yml.includes(`version: ${next}`) || !yml.includes(sha)) fail('latest.yml, kurulum dosyasıyla eşleşmiyor.');
-let builtPin = '';
+let builtHash = '';
 try {
-  builtPin = String(JSON.parse(readFileSync('dist/admin-pin.json', 'utf8')).pin);
+  builtHash = String(JSON.parse(readFileSync('dist/admin-pin.json', 'utf8')).sha256);
 } catch {
   /* aşağıda hata verilir */
 }
-if (builtPin !== FIXED_PIN) {
+if (builtHash !== FIXED_PIN_SHA256) {
   tryRun('git', ['checkout', '--', 'package.json', 'package-lock.json']);
-  fail(`Derlenen pakette PIN ${FIXED_PIN} değil (dist/admin-pin.json). Yayın durduruldu, sürüm geri alındı.`);
+  fail("Derlenen paketteki PIN özeti beklenen değer değil (dist/admin-pin.json). Yayın durduruldu, sürüm geri alındı.");
 }
-ok(`Setup.exe + .blockmap + latest.yml hazır (sha512 eşleşti) · paketteki PIN = ${FIXED_PIN}`);
+ok('Setup.exe + .blockmap + latest.yml hazır (sha512 eşleşti) · paketteki PIN özeti doğru');
 
 // ── 5) commit + tag + push ─────────────────────────────────────────────────
 step('Commit, etiket ve push');

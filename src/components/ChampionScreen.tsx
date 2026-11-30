@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { sceneBus } from '../game/bus';
-import { ADMIN_PIN, DEFAULT_STAGES } from '../lib/defaults';
+import { DEFAULT_STAGES } from '../lib/defaults';
 import type { PlayLog, Settings } from '../lib/types';
 import { frame } from '../three/frame';
 import { Prize3D } from '../three/Prize3D';
@@ -139,7 +139,7 @@ export function ChampionScreen({ settings, log, onDone }: Props) {
         GÖREVLİ ONAYI: YENİ OYUNCUYA GEÇ
       </button>
 
-      {gate && <PinPad pin={ADMIN_PIN} title="GÖREVLİ ONAYI" onSuccess={onDone} onCancel={() => setGate(false)} extra={<HoldToConfirm onConfirm={onDone} />} />}
+      {gate && <PinPad title="GÖREVLİ ONAYI" onSuccess={() => onDone()} onCancel={() => setGate(false)} extra={<HoldToConfirm onConfirm={onDone} />} />}
     </div>
   );
 }
