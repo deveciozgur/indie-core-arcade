@@ -59,6 +59,7 @@ export const DEFAULT_SETTINGS: Settings = {
   attractSound: true,
   graceMs: 18,
   inputOffsetMs: 0,
+  graphicsMode: 'cinematic',
   stages: DEFAULT_STAGES,
 };
 

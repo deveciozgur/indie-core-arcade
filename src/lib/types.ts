@@ -73,6 +73,8 @@ export interface Settings {
   /** Ekran gecikmesi telafisi (ms, 0 = kapalı): TV/monitörün görüntüyü geç göstermesi nedeniyle oyuncunun geç basmasını dengeler.
    *  Her basışın sapmasından düşülür. Admin → Genel → "Gecikme Kalibrasyonu" ile ölçülür. */
   inputOffsetMs: number;
+  /** Grafik Modu: Sinematik (Ultra) · Standart (60 FPS). Sinematik'te FPS koruması gerektiğinde otomatik Standart'a düşer */
+  graphicsMode: 'cinematic' | 'standard';
   /** Bekleme ekranında dikkat çekici uzay uğultusu + sonar ping */
   attractSound: boolean;
   stages: StageConfig[];

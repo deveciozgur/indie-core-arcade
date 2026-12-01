@@ -5,6 +5,7 @@ import { DEFAULT_STAGES } from '../lib/defaults';
 import { clearLogs, downloadFullBackup, exportCSV, exportJSON, getStorageError, isPrizeAvailable, parseFullBackup, restoreFullBackup, storageUsage, subscribeStorage, winsSince } from '../lib/store';
 import type { PlayLog, Settings, StageConfig } from '../lib/types';
 import { MAX_INPUT_OFFSET } from '../game/engine';
+import { quality, resetGuard, useCinematic } from '../three/quality';
 import { championMin, dayOf, daysWithPlays, downloadReport, hourly, hourRange, summarize } from '../lib/report';
 import { EconomyTab } from './EconomyTab';
 import { LatencyCalibration } from './LatencyCalibration';
@@ -288,6 +289,7 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
                     </button>
                   </div>
                 </Field>
+                <GraphicsModeField value={settings.graphicsMode} onChange={(v) => set('graphicsMode', v)} />
                 <Field label="Sonuç ekranı süresi (sn)">
                   <input type="number" value={settings.resultTimeoutSec} onChange={(e) => set('resultTimeoutSec', num(e.target.value, 4, 120))} className={inputCls} />
                 </Field>
@@ -506,6 +508,49 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
       </div>
       {calib && <LatencyCalibration current={settings.inputOffsetMs} onSave={(v) => set('inputOffsetMs', v)} onClose={() => setCalib(false)} />}
     </div>
+  );
+}
+
+/** Grafik Modu: Sinematik (Ultra) / Standart (60 FPS) + FPS koruması durumu ve canlı kare hızı */
+function GraphicsModeField({ value, onChange }: { value: Settings['graphicsMode']; onChange: (v: Settings['graphicsMode']) => void }) {
+  const cinematicNow = useCinematic();
+  const [fps, setFps] = useState(0);
+  useEffect(() => {
+    const iv = setInterval(() => setFps(Math.round(quality.fps)), 500);
+    return () => clearInterval(iv);
+  }, []);
+  const tripped = value === 'cinematic' && !cinematicNow;
+  return (
+    <Field
+      label="Grafik Modu"
+      hint="Sinematik: alan derinliği, dinamik yansımalar, tam kalite bloom. Standart: ağır efektler kapalı, her bilgisayarda akıcı 60 FPS. Sinematik'te kare hızı 2 sn boyunca düşerse FPS koruması bu oturum için otomatik Standart'a geçer."
+    >
+      <div className="flex rounded-lg overflow-hidden border border-white/15">
+        {(
+          [
+            ['cinematic', 'Sinematik (Ultra)'],
+            ['standard', 'Standart (60 FPS)'],
+          ] as const
+        ).map(([k, l]) => (
+          <button key={k} onClick={() => onChange(k)} className={`flex-1 px-3 py-2 text-[15px] font-bold ${value === k ? 'bg-neon-orange/30 text-white' : 'text-white/50 hover:bg-white/5'}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+      <div className="mt-1.5 flex items-center gap-3 text-[13px]">
+        <span className="text-white/50">
+          Şu an: <b className={cinematicNow ? 'text-neon-green' : 'text-white'}>{cinematicNow ? 'Sinematik' : 'Standart'}</b> · {fps > 0 ? `${fps} FPS` : 'ölçülüyor…'}
+        </span>
+        {tripped && (
+          <>
+            <span className="font-bold text-neon-orange">FPS koruması devrede (otomatik Standart)</span>
+            <button onClick={() => resetGuard()} className="rounded border border-neon-orange/60 px-2 py-0.5 font-bold text-neon-orange hover:bg-neon-orange/15">
+              Sinematiği yeniden dene
+            </button>
+          </>
+        )}
+      </div>
+    </Field>
   );
 }
 

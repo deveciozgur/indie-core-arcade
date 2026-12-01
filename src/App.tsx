@@ -22,6 +22,7 @@ import type { GameResult, StageRuntime } from './game/engine';
 import { buildRuntime, settleResult } from './game/runtime';
 import { audio } from './lib/audio';
 import { Scene3D } from './three/Scene3D';
+import { setGraphicsMode, setGuardSuspended } from './three/quality';
 import { commitGame, loadLogs, loadSettings, resetSettings, saveSettings } from './lib/store';
 import { addEntry, qualifyingRank } from './lib/leaderboard';
 import { InitialsEntry } from './components/InitialsEntry';
@@ -76,6 +77,10 @@ export default function App() {
   }, []);
 
   useEffect(() => audio.setVolume(settings.volume), [settings.volume]);
+  // Grafik Modu (Sinematik / Standart) → 3D sahne kalite durumu
+  useEffect(() => setGraphicsMode(settings.graphicsMode), [settings.graphicsMode]);
+  // FPS koruması, tam ekran bulanık üst katmanlar (yönetici paneli / PIN / ESC menüsü) açıkken ölçüm yapmaz
+  useEffect(() => setGuardSuspended(admin !== 'closed' || paused), [admin, paused]);
   // bekleme modu dikkat çekici ses: yalnızca bekleme ekranında ve ayar açıkken
   useEffect(() => audio.setAttract(screen === 'attract' && settings.attractSound), [screen, settings.attractSound]);
   useEffect(() => localStorage.setItem(CREDITS_KEY, String(credits)), [credits]);

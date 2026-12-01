@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { clamp01, easeInOut, Spring } from './anim';
@@ -92,11 +92,51 @@ export function Rocket() {
     return { bodyG, noseG, nozzleG, finG, flameG };
   }, []);
 
+  // PBR detay dokuları (bir kez üretilir): gövde panel derzleri + perçin sırası (pürüzlülük), nozül için fırçalanmış metal
+  const detail = useMemo(() => {
+    const mk = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      draw(c.getContext('2d')!);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.NoColorSpace; // veri dokusu (renk değil)
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      return t;
+    };
+    const panels = mk(256, 512, (g) => {
+      g.fillStyle = 'rgb(190,190,190)'; // taban: cilalı (pürüzlülük × 0.75)
+      g.fillRect(0, 0, 256, 512);
+      g.fillStyle = 'rgb(255,255,255)'; // derzler: mat
+      for (const y of [96, 210, 330, 430]) g.fillRect(0, y, 256, 3);
+      for (const x of [0, 64, 128, 192]) g.fillRect(x, 0, 2, 512);
+      g.fillStyle = 'rgb(235,235,235)'; // perçinler
+      for (const y of [102, 216, 336]) for (let x = 8; x < 256; x += 16) g.fillRect(x, y, 3, 3);
+    });
+    const brushed = mk(64, 256, (g) => {
+      for (let y = 0; y < 256; y++) {
+        const v = 120 + Math.floor(Math.random() * 70);
+        g.fillStyle = `rgb(${v},${v},${v})`;
+        g.fillRect(0, y, 64, 1);
+      }
+    });
+    return { panels, brushed };
+  }, []);
+  useEffect(
+    () => () => {
+      detail.panels.dispose();
+      detail.brushed.dispose();
+    },
+    [detail],
+  );
+
   const mats = useMemo(
     () => ({
-      white: new THREE.MeshStandardMaterial({ color: PALETTE.white, roughness: 0.25, metalness: 0.1 }),
-      coral: new THREE.MeshStandardMaterial({ color: PALETTE.coral, roughness: 0.3, metalness: 0.05 }),
-      titanium: new THREE.MeshStandardMaterial({ color: PALETTE.titanium, roughness: 0.3, metalness: 0.85, side: THREE.DoubleSide }),
+      // vernikli (clearcoat) gövde: dinamik ortam haritasında gökyüzü ve neon halkalar yansır; panel derzleri mat kalır
+      white: new THREE.MeshPhysicalMaterial({ color: PALETTE.white, roughness: 0.32, roughnessMap: detail.panels, metalness: 0.12, clearcoat: 0.9, clearcoatRoughness: 0.08, envMapIntensity: 1.25 }),
+      coral: new THREE.MeshPhysicalMaterial({ color: PALETTE.coral, roughness: 0.32, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.1, envMapIntensity: 1.1 }),
+      // fırçalanmış titanyum: yüksek metalik, ortam yansıması güçlü
+      titanium: new THREE.MeshStandardMaterial({ color: PALETTE.titanium, roughness: 0.24, roughnessMap: detail.brushed, metalness: 0.92, envMapIntensity: 1.7, side: THREE.DoubleSide }),
       glass: new THREE.MeshPhysicalMaterial({ color: '#0d2b45', roughness: 0.05, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03 }),
       // HDR (>1) renkler → bloom yalnızca alevi parlatır
       flameOuter: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.1, 0.25), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }),
@@ -108,6 +148,9 @@ export function Rocket() {
   );
   const glowCold = useMemo(() => new THREE.Color(1.6, 0.9, 0.35), []);
   const glowHot = useMemo(() => new THREE.Color(4.5, 1.4, 0.1), []);
+  const lightWarm = useMemo(() => new THREE.Color('#ff8a2a'), []);
+  const lightHot = useMemo(() => new THREE.Color('#ffd9a8'), []);
+  const lightCyan = useMemo(() => new THREE.Color('#9ff3ff'), []);
 
   useFrame(() => {
     const v = frame.v;
@@ -262,7 +305,11 @@ export function Rocket() {
     const ng = nozzleGlow.current!;
     ng.opacity = Math.min(1, Math.max(glow, hot));
     ng.color.copy(glowCold).lerp(glowHot, hot);
-    light.current!.intensity = Math.max(thrust * 14, hot * 9);
+    // dinamik motor ışığı: alevle aynı titreşim; itki arttıkça turuncudan sıcak beyaza, aşırı itkide (PERFECT patlaması / zirve) camgöbeğine kayar
+    const pl = light.current!;
+    pl.intensity = Math.max(thrust * 14, hot * 9) * flick;
+    pl.color.copy(lightWarm).lerp(lightHot, Math.min(1, thrust * 0.8));
+    if (thrust > 1) pl.color.lerp(lightCyan, Math.min(1, (thrust - 1) * 3));
 
     // nozülün dünya konumu (egzoz partikülleri ve plazma izi buradan çıkar) – nesne üretmeden
     flameRoot.current!.updateWorldMatrix(true, false);
@@ -326,7 +373,8 @@ export function Rocket() {
                 <mesh ref={flameHalo} geometry={geo.flameG} material={mats.flameHalo} />
                 <mesh ref={flameOuter} geometry={geo.flameG} material={mats.flameOuter} />
                 <mesh ref={flameInner} geometry={geo.flameG} material={mats.flameInner} />
-                <pointLight ref={light} color="#ff9a3c" distance={6} decay={2} position={[0, -0.3, 0]} />
+                {/* motor ışığı: kalkışta rampayı ve çevresini aydınlatır (menzil 8) */}
+                <pointLight ref={light} color="#ff9a3c" distance={8} decay={2} position={[0, -0.3, 0]} />
               </group>
             </group>
           </group>

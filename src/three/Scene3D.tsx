@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { sceneBus } from '../game/bus';
 import { telemetry } from '../game/engine';
+import { guardTick, useCinematic } from './quality';
+import { horizonInto, skyInto, starVisibility } from './sky';
 import type { Settings } from '../lib/types';
 import { clamp01, DampedShake, easeInOut, easeOutBack, Spring } from './anim';
 import { Effects } from './Effects';
@@ -33,6 +35,180 @@ export function StudioEnv({ intensity = 0.8 }: { intensity?: number }) {
     };
   }, [gl, scene, intensity]);
   return null;
+}
+
+/**
+ * Dinamik yansıma ortamı (PBR envMap): küçük bir "ortam sahnesi" — irtifaya göre renklenen gökyüzü kubbesi,
+ * ufuk ışıltısı, 3 stüdyo softbox'ı (beyaz parlama) ve neon halka ışıkları — küp kameraya çizilir ve three.js'in
+ * PMREM dönüşümüyle çevre haritası olur. Roket yükseldikçe (16 irtifa basamağı) yeniden çizilir: gökyüzü ve neon
+ * renkleri gövdede yansır. Standart modda ilk harita donar. Hedefler sabittir (yeniden ayırma yok → sızıntı / takılma yok).
+ */
+function DynamicEnv() {
+  const { gl, scene } = useThree();
+  const cinematic = useCinematic();
+  const st = useMemo(() => {
+    const envScene = new THREE.Scene();
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: { top: { value: new THREE.Color() }, bot: { value: new THREE.Color() }, band: { value: new THREE.Color() }, glow: { value: 0 } },
+      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `uniform vec3 top; uniform vec3 bot; uniform vec3 band; uniform float glow; varying vec3 vP;
+        void main(){ vec3 c = mix(bot, top, smoothstep(-0.35, 0.65, vP.y)); c += band * glow * exp(-pow((vP.y + 0.05) * 5.0, 2.0)) * 1.6; gl_FragColor = vec4(c, 1.0); }`,
+    });
+    const geos: THREE.BufferGeometry[] = [];
+    const mats: THREE.Material[] = [skyMat];
+    const sphere = new THREE.SphereGeometry(20, 32, 16);
+    geos.push(sphere);
+    envScene.add(new THREE.Mesh(sphere, skyMat));
+    // stüdyo softbox'ları: clearcoat / metal yüzeylerde net beyaz parlama çizgileri
+    const panel = new THREE.PlaneGeometry(1, 1);
+    geos.push(panel);
+    const softMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 5), side: THREE.DoubleSide });
+    mats.push(softMat);
+    for (const [w, h, x, y, z] of [
+      [10, 4, 0, 14, 2],
+      [5, 9, 13, 3, 8],
+      [3, 10, -14, 2, -6],
+    ]) {
+      const m = new THREE.Mesh(panel, softMat);
+      m.scale.set(w, h, 1);
+      m.position.set(x, y, z);
+      m.lookAt(0, 0, 0);
+      envScene.add(m);
+    }
+    // neon halka ışıkları (durak kapılarının yansıması): camgöbeği alt halka + altın üst halka
+    const ringGeo = new THREE.TorusGeometry(9, 0.35, 8, 64);
+    geos.push(ringGeo);
+    const ringA = new THREE.MeshBasicMaterial({ color: new THREE.Color() });
+    const ringB = new THREE.MeshBasicMaterial({ color: new THREE.Color() });
+    mats.push(ringA, ringB);
+    const r1 = new THREE.Mesh(ringGeo, ringA);
+    r1.rotation.x = Math.PI / 2;
+    r1.position.y = -3;
+    const r2 = new THREE.Mesh(ringGeo, ringB);
+    r2.rotation.x = Math.PI / 2;
+    r2.position.y = 5;
+    r2.scale.setScalar(0.8);
+    envScene.add(r1, r2);
+    const fog = new THREE.Color();
+    // sabit küp hedef + küp kamera: her güncellemede yeni bellek ayrılmaz; three.js PMREM dönüşümünü önbellekli
+    // hedefine yeniden yazar (needsPMREMUpdate) → irtifa değişiminde kare takılması olmaz
+    const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType });
+    const cubeCam = new THREE.CubeCamera(0.1, 100, cubeRT);
+    return { envScene, skyMat, ringA, ringB, fog, geos, mats, cubeRT, cubeCam, bucket: -1 };
+  }, [gl]);
+
+  useEffect(() => {
+    scene.environment = st.cubeRT.texture;
+    scene.environmentIntensity = 0.75;
+    return () => {
+      scene.environment = null;
+      st.cubeRT.dispose();
+      for (const g of st.geos) g.dispose();
+      for (const m of st.mats) m.dispose();
+    };
+  }, [st, scene]);
+
+  useFrame(() => {
+    const alt = telemetry.active ? telemetry.altitude : 0;
+    const bucket = Math.round(alt * 16);
+    if (bucket === st.bucket) return;
+    if (!cinematic && st.bucket >= 0) return; // Standart: harita donar (yeniden üretim maliyeti yok)
+    st.bucket = bucket;
+    const a = bucket / 16;
+    const u = st.skyMat.uniforms;
+    skyInto(a, u.top.value as THREE.Color, u.bot.value as THREE.Color, st.fog);
+    u.glow.value = horizonInto(a, u.band.value as THREE.Color);
+    // neon yansımalar uzayda güçlenir (yörünge kenar ışığı hissi)
+    const neon = 0.6 + a * 2.2;
+    st.ringA.color.setRGB(0.2 * neon, 1.6 * neon, 2.0 * neon);
+    st.ringB.color.setRGB(2.0 * neon * 0.7, 1.4 * neon * 0.7, 0.3 * neon * 0.7);
+    st.cubeCam.update(gl, st.envScene);
+    st.cubeRT.texture.needsPMREMUpdate = true;
+  });
+  return null;
+}
+
+/**
+ * 3 katmanlı paralaks uzay tozu: ön planda çok seyrek ve soluk (alan derinliğiyle bulanır), ortada orta,
+ * arkada yoğun. Katmanlar kameranın etrafında dikey olarak sarılır (her irtifada vardır); kamera yükseldikçe
+ * derinlik farkından gerçek paralaks oluşur. Uzayda (Durak 4+) belirginleşir. Tek tampon, kare başına tahsis yok.
+ */
+function SpaceDust() {
+  const { camera } = useThree();
+  const layers = useMemo(() => {
+    const dot = document.createElement('canvas');
+    dot.width = dot.height = 32;
+    const g = dot.getContext('2d')!;
+    const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.4, 'rgba(255,255,255,.55)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 32, 32);
+    const tex = new THREE.CanvasTexture(dot);
+    const H = 36;
+    const spec: [count: number, z0: number, z1: number, w: number, size: number, opacity: number, color: string, drift: number][] = [
+      [50, 4, 8.5, 6, 0.11, 0.16, '#d6ecff', 0.35], // ön plan: seyrek, iri, çok soluk
+      [220, -4, 2, 14, 0.06, 0.34, '#bcd4ff', 0.18],
+      [650, -30, -12, 40, 0.07, 0.6, '#ffffff', 0.06], // arka plan: yoğun
+    ];
+    return {
+      tex,
+      H,
+      list: spec.map(([count, z0, z1, w, size, opacity, color, drift]) => {
+        const base = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+          base[i * 3] = (Math.random() * 2 - 1) * w;
+          base[i * 3 + 1] = Math.random() * H;
+          base[i * 3 + 2] = z0 + Math.random() * (z1 - z0);
+        }
+        const geo = new THREE.BufferGeometry();
+        const pos = new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage);
+        geo.setAttribute('position', pos);
+        const mat = new THREE.PointsMaterial({ size, map: tex, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false, toneMapped: false });
+        return { base, geo, mat, pos, count, opacity, drift, off: 0 };
+      }),
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      layers.tex.dispose();
+      for (const l of layers.list) {
+        l.geo.dispose();
+        l.mat.dispose();
+      }
+    },
+    [layers],
+  );
+  useFrame(() => {
+    const cy = camera.position.y;
+    const alt = telemetry.active ? telemetry.altitude : 0;
+    const vis = 0.3 + 0.7 * starVisibility(alt);
+    const H = layers.H;
+    for (const l of layers.list) {
+      l.off += frame.mdt * l.drift; // yavaş aşağı süzülme
+      const arr = l.pos.array as Float32Array;
+      for (let i = 0; i < l.count; i++) {
+        const k = i * 3;
+        let y = (l.base[k + 1] - l.off - cy) % H;
+        if (y < 0) y += H;
+        arr[k] = l.base[k];
+        arr[k + 1] = cy - H / 2 + y;
+        arr[k + 2] = l.base[k + 2];
+      }
+      l.pos.needsUpdate = true;
+      l.mat.opacity = l.opacity * vis;
+    }
+  });
+  return (
+    <>
+      {layers.list.map((l, i) => (
+        <points key={i} geometry={l.geo} material={l.mat} frustumCulled={false} />
+      ))}
+    </>
+  );
 }
 
 /**
@@ -104,6 +280,7 @@ function FrameSync() {
     [],
   );
   useFrame((_, dt) => {
+    guardTick(dt); // Auto-FPS Guard (gerçek kare süresi)
     frame.dt = Math.min(0.05, dt);
     frame.time += frame.dt;
     const e = sceneBus.engine;
@@ -490,15 +667,19 @@ function FrameloopControl({ paused }: { paused: boolean }) {
 
 /** Tam ekran gerçek zamanlı 3D sahne (HUD'un arkasında) */
 export function Scene3D({ settings, playing, paused = false }: { settings: Settings; playing: boolean; paused?: boolean }) {
+  const cinematic = useCinematic();
   return (
     <Canvas
       className="!absolute inset-0"
       style={{ pointerEvents: 'none' }}
       resize={{ offsetSize: true }}
-      dpr={[1, 1.5]}
-      shadows="soft"
-      // alpha:false → canvas opak; olası boş/yarı saydam bir karede arkadaki sayfa (siyah) görünmez
-      gl={{ antialias: false, alpha: false, powerPreference: 'high-performance', toneMapping: THREE.NoToneMapping, stencil: false }}
+      // Sinematik: 1.5 piksel yoğunluğu · Standart / FPS koruması: 1.0
+      dpr={cinematic ? [1, 1.5] : [1, 1]}
+      // yumuşak gölgeler: PCFSoftShadowMap (ana "key" ışığı roket + rampa gölgesi)
+      shadows={{ type: THREE.PCFSoftShadowMap }}
+      // alpha:false → canvas opak; olası boş/yarı saydam bir karede arkadaki sayfa (siyah) görünmez.
+      // Tone mapping postprocessing zincirinde (ACES Filmic); pozlama buradan okunur.
+      gl={{ antialias: false, alpha: false, powerPreference: 'high-performance', toneMapping: THREE.NoToneMapping, toneMappingExposure: 1.25, stencil: false }}
       camera={{ fov: 50, near: 0.1, far: 2000, position: [0, -0.65, 6.8] }}
     >
       <color attach="background" args={['#070913']} />
@@ -507,9 +688,10 @@ export function Scene3D({ settings, playing, paused = false }: { settings: Setti
       <CameraRig />
       <Precompile />
       <ContextGuard />
-      <StudioEnv intensity={0.7} />
+      <DynamicEnv />
       <Lights />
       <World />
+      <SpaceDust />
       <LaunchPad />
       <Gates settings={settings} playing={playing} />
       <Rocket />

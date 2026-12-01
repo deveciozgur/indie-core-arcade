@@ -29,13 +29,14 @@ export function LaunchPad() {
   return (
     <group>
       {/* platform: kat kat silindir + parlak kenar */}
+      {/* platform: saten metal gövde (ortam yansıması) + parlak lake kenar halkası */}
       <mesh position={[0, PAD_TOP - 0.2, 0]} receiveShadow castShadow>
-        <cylinderGeometry args={[1.75, 1.95, 0.4, 32]} />
-        <meshStandardMaterial color="#e9edf7" roughness={0.45} metalness={0.15} />
+        <cylinderGeometry args={[1.75, 1.95, 0.4, 48]} />
+        <meshStandardMaterial color="#e9edf7" roughness={0.32} metalness={0.45} envMapIntensity={1.3} />
       </mesh>
       <mesh position={[0, PAD_TOP + 0.01, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[1.72, 0.06, 12, 48]} />
-        <meshStandardMaterial color={PALETTE.coral} roughness={0.35} />
+        <torusGeometry args={[1.72, 0.06, 12, 64]} />
+        <meshPhysicalMaterial color={PALETTE.coral} roughness={0.3} clearcoat={0.8} clearcoatRoughness={0.08} envMapIntensity={1.2} />
       </mesh>
       <mesh position={[0, PAD_TOP + 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <circleGeometry args={[1.66, 48]} />
@@ -52,8 +53,8 @@ export function LaunchPad() {
         );
       })}
       <mesh position={[0, PAD_TOP - 0.55, 0]} receiveShadow>
-        <cylinderGeometry args={[2.1, 2.3, 0.35, 32]} />
-        <meshStandardMaterial color="#c9d1ea" roughness={0.6} />
+        <cylinderGeometry args={[2.1, 2.3, 0.35, 48]} />
+        <meshStandardMaterial color="#c9d1ea" roughness={0.4} metalness={0.35} envMapIntensity={1.2} />
       </mesh>
 
       {/* kenetleme kolları */}
@@ -68,7 +69,7 @@ export function LaunchPad() {
               {/* menteşe */}
               <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
                 <cylinderGeometry args={[0.09, 0.09, 0.24, 16]} />
-                <meshStandardMaterial color={PALETTE.titanium} metalness={0.85} roughness={0.3} />
+                <meshStandardMaterial color={PALETTE.titanium} metalness={0.9} roughness={0.22} envMapIntensity={1.6} />
               </mesh>
               <mesh geometry={armG} position={[0, 0.39, 0]} castShadow>
                 <meshStandardMaterial color="#f2f4fb" roughness={0.3} metalness={0.1} />
