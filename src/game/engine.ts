@@ -144,6 +144,9 @@ export class GameEngine {
     this.lastBeat += d;
     this.lastPressAt += d;
     this.last += d;
+    // görünen "şimdi" de kaydırılır: yoksa devamdan sonraki ilk karede view.phaseT / decisionLeft
+    // duraklatma süresi kadar geriye sıçrar (3D sahne ve karar sayacı bir kare yanlış değer okur)
+    this.now += d;
   }
   get paused() {
     return this.pausedAt !== null;
