@@ -98,7 +98,7 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
           break;
       }
     };
-    const eng = new GameEngine(runtime, settings.ruleMode, settings.decisionMs, handle, settings.graceMs);
+    const eng = new GameEngine(runtime, settings.ruleMode, settings.decisionMs, handle, settings.graceMs, { offsetMs: settings.inputOffsetMs });
     engineRef.current = eng;
     sceneBus.engine = eng;
     sceneBus.runtime = runtime;

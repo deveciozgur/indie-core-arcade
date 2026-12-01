@@ -3,7 +3,9 @@ import { audio } from '../lib/audio';
 import { DEFAULT_STAGES } from '../lib/defaults';
 import { clearLogs, downloadFullBackup, exportCSV, exportJSON, getStorageError, isPrizeAvailable, parseFullBackup, restoreFullBackup, storageUsage, subscribeStorage, winsSince } from '../lib/store';
 import type { PlayLog, Settings, StageConfig } from '../lib/types';
+import { MAX_INPUT_OFFSET } from '../game/engine';
 import { EconomyTab } from './EconomyTab';
+import { LatencyCalibration } from './LatencyCalibration';
 import { PrizeIcon } from './PrizeIcon';
 import { UpdateCard } from './UpdateCard';
 
@@ -68,6 +70,7 @@ function resizeImage(file: File, max = 192): Promise<string> {
 
 export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, onResetAll, onGrantCredit, onClose, onExitKiosk }: Props) {
   const [tab, setTab] = useState<Tab>('stages');
+  const [calib, setCalib] = useState(false);
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...settings, [k]: v });
   const setStage = (i: number, patch: Partial<StageConfig>) => {
@@ -270,6 +273,17 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
                 </Field>
                 <Field label={`Geç basma toleransı: ${settings.graceMs} ms`} hint="Refleks gecikmesi için hedef çizgisini az geçen basışları da sayar. Durak toleransının %25'ini asla aşmaz; stok/limit engeli ve kazanma oranı müdahalesinde uygulanmaz. 0 = kapalı.">
                   <input type="range" min={0} max={30} step={1} value={settings.graceMs} onChange={(e) => set('graceMs', Number(e.target.value))} className="w-full accent-[#ff7a1a]" />
+                </Field>
+                <Field
+                  label={`Ekran gecikmesi telafisi: ${settings.inputOffsetMs} ms`}
+                  hint="TV / monitör görüntüyü geç gösterirse oyuncu geç basar; bu değer her basıştan düşülür. Kurulum günü kalibrasyon testiyle ölçün (önce TV'de Oyun Modu'nu açın). 0 = kapalı."
+                >
+                  <div className="flex items-center gap-3">
+                    <input type="range" min={0} max={MAX_INPUT_OFFSET} step={1} value={settings.inputOffsetMs} onChange={(e) => set('inputOffsetMs', Number(e.target.value))} className="flex-1 accent-[#ff7a1a]" />
+                    <button onClick={() => setCalib(true)} className={`${btn} shrink-0 border-neon-green text-neon-green hover:bg-neon-green/15`}>
+                      Gecikme Kalibrasyonu
+                    </button>
+                  </div>
                 </Field>
                 <Field label="Sonuç ekranı süresi (sn)">
                   <input type="number" value={settings.resultTimeoutSec} onChange={(e) => set('resultTimeoutSec', num(e.target.value, 4, 120))} className={inputCls} />
@@ -485,6 +499,7 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
           )}
         </div>
       </div>
+      {calib && <LatencyCalibration current={settings.inputOffsetMs} onSave={(v) => set('inputOffsetMs', v)} onClose={() => setCalib(false)} />}
     </div>
   );
 }

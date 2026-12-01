@@ -38,8 +38,9 @@ This guide covers the Chrome kiosk mode, the fallback to the desktop app.
 1. **Windows:** double-click `START_KIOSK_WINDOWS.bat` · **macOS:** `START_KIOSK_MAC.command` (first time: `chmod +x START_KIOSK_MAC.command`).
 2. The script: dependency check → production build → local server (`http://127.0.0.1:4317`) → fullscreen Chrome kiosk.
 3. Sound turns on with the first key press or click. Try the speakers with Admin → Genel & Kurallar (general & rules) → Ses (sound) → **Test** buttons.
-4. Admin → **Ekonomi & Denge** (economy & balance): choose the scenario (in the morning Mode 2 Balanced, near closing Mode 3 Happy Hour) and check the stock.
-5. Take a starting backup with Admin → Sistem → **Yedekle** (back up).
+4. **Screen latency calibration** (once per screen/TV): first turn on the TV's *Game Mode*, then Admin → Genel & Kurallar → **Gecikme Kalibrasyonu** (latency calibration). Stand where players stand and press SPACE when the yellow ball touches the green line (13 tries, ~30 s, silent). Save the suggested value. Ideally two people measure; save if their results are close.
+5. Admin → **Ekonomi & Denge** (economy & balance): choose the scenario (in the morning Mode 2 Balanced, near closing Mode 3 Happy Hour) and check the stock.
+6. Take a starting backup with Admin → Sistem → **Yedekle** (back up).
 
 ### During the day
 - If the browser closes or crashes, it **reopens by itself** within 3 s; no data is lost.
@@ -114,6 +115,7 @@ chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 - **Hit-stop:** a 35 ms motion freeze on a hit (only the flash + ring wave continue), then the rocket shoots forward. Engine timing isn't affected.
 - **Hit quality (feedback only):** inner 25% MÜKEMMEL / perfect (gold sparks, strong camera punch) · middle HARİKA / great (green shockwave) · outer 10% KIL PAYI / SON ANDA / close call (orange).
 - **Late-press tolerance:** Admin → Genel → "Geç basma toleransı" (late-press tolerance, default 18 ms, 0 = off). It never exceeds 25% of the stage tolerance (PS5 ±12 ms → at most 3 ms), and it is never applied on stages with a stock/limit block or a win-rate intervention.
+- **Screen latency compensation:** TVs and monitors (especially with *Game Mode* off) show the picture 30–120 ms late, so players press late. Admin → Genel → "Ekran gecikmesi telafisi" (screen latency compensation, 0–150 ms, default 0) is subtracted from every press. The **Gecikme Kalibrasyonu** test measures it: a ball rises with the same approach curve as the rocket, the staff member presses SPACE as it touches the line, 3 warm-up + 10 measured tries; outliers are dropped and the median is suggested. The test is silent (speaker latency differs from the picture) and doesn't show per-try results (so the tester doesn't adjust). The attract demo's autopilot ignores the compensation.
 - **Double-press lock:** presses within 180 ms after an accepted press are ignored (in Mode B an accidental second press after "continue" doesn't burn the stage).
 - **Tempo:** stages 4–6 add a focus vignette + a tightening tension sound · stages 7–8 add a heartbeat camera pulse + golden bloom flares.
 - **Interface:** a screen-edge energy pulse (120 ms), a growing combo badge on the right (x2 … x8 ZİRVE! / summit!), springy screen transitions.

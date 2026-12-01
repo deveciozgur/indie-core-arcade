@@ -58,6 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.8,
   attractSound: true,
   graceMs: 18,
+  inputOffsetMs: 0,
   stages: DEFAULT_STAGES,
 };
 

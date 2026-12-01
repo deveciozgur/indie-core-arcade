@@ -66,7 +66,11 @@ export interface EngineView {
   decisionMs: number;
 }
 
-const ease = (u: number) => (u <= 1 ? 0.35 * u + 0.65 * u * u : 1 + 1.65 * (u - 1));
+/** Yaklaşma eğrisi (0→1 hedef çizgisi, sonrası doğrusal devam). Gecikme kalibrasyonu da aynı hareketi kullanır. */
+export const ease = (u: number) => (u <= 1 ? 0.35 * u + 0.65 * u * u : 1 + 1.65 * (u - 1));
+
+/** Ekran gecikmesi telafisinin üst sınırı (ms) */
+export const MAX_INPUT_OFFSET = 150;
 
 export const stopY = (i: number) => -(i + 1) * GAP;
 
@@ -100,16 +104,21 @@ export class GameEngine {
     private onEvent: (e: EngineEvent) => void,
     /** geç basma toleransı üst sınırı (ms) – Admin'den; durak toleransının %25'ini asla aşmaz */
     private graceMs = 18,
-    /** Bekleme ekranı demo uçuşu: sessiz + otopilot (stok/log yok; olaylar yalnızca 3D sahneye gider) */
-    opts: { silent?: boolean; autopilot?: boolean } = {},
+    /** Bekleme ekranı demo uçuşu: sessiz + otopilot (stok/log yok; olaylar yalnızca 3D sahneye gider).
+     *  offsetMs: ekran gecikmesi telafisi (ms) — oyuncu görüntüyü bu kadar geç gördüğü için basışlar bu kadar geç gelir. */
+    opts: { silent?: boolean; autopilot?: boolean; offsetMs?: number } = {},
   ) {
     this.a = opts.silent ? SILENT_AUDIO : audio;
     this.autopilot = !!opts.autopilot;
+    // otopilot ekranı görmez: telafi yalnızca gerçek oyuncuya uygulanır
+    this.offsetMs = this.autopilot ? 0 : Math.max(0, Math.min(MAX_INPUT_OFFSET, opts.offsetMs ?? 0));
   }
 
   /** ses çıkışı (demo modunda sessiz) */
   private readonly a: typeof audio;
   private readonly autopilot: boolean;
+  /** ekran gecikmesi telafisi (ms) */
+  private readonly offsetMs: number;
   /** otopilotun bu durakta basacağı an: hedef zamana göre ms sapma (çoğunlukla MÜKEMMEL/HARİKA) */
   private autoOffset = 0;
 
@@ -254,7 +263,8 @@ export class GameEngine {
     if (this.phase !== 'approach') return;
     const st = this.stages[this.stageIdx];
     const t = ts - this.phaseStart;
-    const diff = t - st.speedMs; // <0 erken, >0 geç
+    // <0 erken, >0 geç — ekranın görüntüyü geç göstermesi kadar (offsetMs) düzeltilmiş
+    const diff = t - st.speedMs - this.offsetMs;
     const inEff = st.effTol >= 0 && Math.abs(diff - st.shift) <= st.effTol;
     // adil hissettiren geç-basma toleransı (coyote window): görsel sınırı az geçen refleks basışları
     const grace = this.graceFor(st);
@@ -330,7 +340,9 @@ export class GameEngine {
           this.press(this.phaseStart + st.speedMs + this.autoOffset);
           break;
         }
-        if (t - st.speedMs > st.toleranceMs + this.graceFor(st)) this.onFail('late', t - st.speedMs, now);
+        // geç kalma: ekran gecikmesi telafisi kadar daha beklenir (oyuncu bölgeyi ekranda o kadar geç görür)
+        const late = t - st.speedMs - this.offsetMs;
+        if (late > st.toleranceMs + this.graceFor(st)) this.onFail('late', late, now);
         if (this.stageIdx >= 5) {
           const interval = this.stageIdx === 7 ? 520 : 720;
           if (now - this.lastBeat > interval) {

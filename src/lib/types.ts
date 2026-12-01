@@ -70,6 +70,9 @@ export interface Settings {
   volume: number;
   /** Geç basma toleransı üst sınırı (ms, 0 = kapalı). Durak toleransının %25'ini aşmaz; stok/limit engeli ve micro-slip'te uygulanmaz */
   graceMs: number;
+  /** Ekran gecikmesi telafisi (ms, 0 = kapalı): TV/monitörün görüntüyü geç göstermesi nedeniyle oyuncunun geç basmasını dengeler.
+   *  Her basışın sapmasından düşülür. Admin → Genel → "Gecikme Kalibrasyonu" ile ölçülür. */
+  inputOffsetMs: number;
   /** Bekleme ekranında dikkat çekici uzay uğultusu + sonar ping */
   attractSound: boolean;
   stages: StageConfig[];
