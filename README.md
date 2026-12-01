@@ -46,6 +46,7 @@ This guide covers the Chrome kiosk mode, the fallback to the desktop app.
 - If the browser closes or crashes, it **reopens by itself** within 3 s; no data is lost.
 - If a player leaves the screen, it returns to the attract screen after 20 s. The admin panel closes after 2 minutes idle.
 - Every few hours: Admin → Sistem → **Yedekle** (copy it to a USB drive).
+- End of day: Admin → **Etkinlik Raporunu İndir (CSV)** (download the event report) at the top of the panel.
 
 ### Closing / switching computers
 - To close completely: in the game `Ctrl + Shift + X` → admin PIN → "Evet, Kapat" (or Admin → Sistem → "Uygulamadan Çık"). The browser closes, the launcher doesn't reopen it, and the local server stops. Fallback: `STOP_KIOSK_WINDOWS.bat` (Mac: Ctrl+C in Terminal).
@@ -178,9 +179,16 @@ The admin PIN is **fixed** and is shared with staff separately; its plaintext is
 - If **stock is 0** or the **daily/hourly limit is reached**: in "TÜKENDİ · Geçilemez" (sold out, can't pass) mode the window closes completely; in "Alt Ödüle Düş" (fall back to a lower prize) mode the stage can be passed, and the prize drops to a lower stage that has stock.
 - **Mode A (Safe):** on a burn, the prize of the last passed stage. **Mode B (Risk):** after each stage, SPACE = continue, waiting takes the prize; on a burn, only the stage-1 consolation prize.
 
+## Event Analytics & End-of-Day Report
+
+`src/lib/report.ts`. Nothing extra is counted in the background: every play log already has a timestamp, so all figures are computed from the game history (they stay consistent with log backups and restores, and clearing the logs clears them too).
+- **Live counters** at the top of the admin panel, on every tab: total games, total prizes won (with the prize rate), big prizes (champion: from the stage set in "Şampiyon kutlama ekranı", stage 7 if that is off) and the average stage reached; each shows the all-time value and today's.
+- **Hourly activity:** Admin → İstatistik & Log → *Saatlik Yoğunluk* (hourly activity): games and prizes per hour for the chosen day, with the busiest hour.
+- **Etkinlik Raporunu İndir (CSV)** (download the event report): one `.csv` file with sections: summary, hourly breakdown (date, hour range, games, prizes, big prizes), remaining stock (per stage: remaining, given out, daily/hourly limit, plus the backup pool) and the full game history including the score. It uses `;` as the separator, decimal commas, a UTF-8 BOM and CRLF line ends, so Turkish Excel opens it directly in columns.
+
 ## Data
 
-Settings, stock and game history are kept in the browser's LocalStorage (same computer + same browser profile); the desktop app keeps them in `%APPDATA%\Indie Core Launchpad`. They can be exported as CSV/JSON from Panel → İstatistik & Log (statistics & log). Don't forget to take a backup at the end of the event.
+Settings, stock and game history are kept in the browser's LocalStorage (same computer + same browser profile); the desktop app keeps them in `%APPDATA%\Indie Core Launchpad`. They can be exported as CSV/JSON from Panel → İstatistik & Log (statistics & log), or as the event report above. Don't forget to take a backup at the end of the event.
 
 ## Structure
 

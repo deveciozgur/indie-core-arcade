@@ -5,6 +5,7 @@ import { DEFAULT_STAGES } from '../lib/defaults';
 import { clearLogs, downloadFullBackup, exportCSV, exportJSON, getStorageError, isPrizeAvailable, parseFullBackup, restoreFullBackup, storageUsage, subscribeStorage, winsSince } from '../lib/store';
 import type { PlayLog, Settings, StageConfig } from '../lib/types';
 import { MAX_INPUT_OFFSET } from '../game/engine';
+import { championMin, dayOf, daysWithPlays, downloadReport, hourly, hourRange, summarize } from '../lib/report';
 import { EconomyTab } from './EconomyTab';
 import { LatencyCalibration } from './LatencyCalibration';
 import { PrizeIcon } from './PrizeIcon';
@@ -144,6 +145,7 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
         </div>
 
         <StorageWarning />
+        <LiveSummary settings={settings} logs={logs} />
         <div className="flex-1 overflow-auto scrollbar-thin p-8">
           {tab === 'stages' && (
             <div>
@@ -389,6 +391,7 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
                   ))}
                 </div>
               </div>
+              <HourlyChart settings={settings} logs={logs} />
               <LeaderboardAdmin />
               <div className="rounded-xl border border-white/10 bg-white/5 p-5">
                 <div className="flex items-center gap-3 mb-4">
@@ -502,6 +505,96 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
         </div>
       </div>
       {calib && <LatencyCalibration current={settings.inputOffsetMs} onSave={(v) => set('inputOffsetMs', v)} onClose={() => setCalib(false)} />}
+    </div>
+  );
+}
+
+/**
+ * Canlı İstatistik: panelin en üstünde, her sekmede görünen 4 özet kart (tüm etkinlik + bugün)
+ * ve tek tıkla gün sonu raporu. Değerler oyun kayıtlarından hesaplanır; yeni oyun bitince kendiliğinden güncellenir.
+ */
+function LiveSummary({ settings, logs }: { settings: Settings; logs: PlayLog[] }) {
+  const { all, today } = useMemo(() => {
+    const day = dayOf(Date.now());
+    return { all: summarize(logs, settings), today: summarize(logs.filter((l) => dayOf(l.ts) === day), settings) };
+  }, [logs, settings]);
+  const min = championMin(settings);
+  const avg = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const cards: [string, string, string, string][] = [
+    ['Toplam Oyun', all.plays.toLocaleString('tr-TR'), `bugün ${today.plays.toLocaleString('tr-TR')}`, 'text-white'],
+    ['Kazanılan Toplam Ödül', all.prizes.toLocaleString('tr-TR'), `bugün ${today.prizes} · oran %${all.plays ? Math.round((all.prizes / all.plays) * 100) : 0}`, 'text-neon-green'],
+    [`Büyük Ödül (Şampiyon · Durak ${min}${min < 8 ? '–8' : ''})`, all.champions.toLocaleString('tr-TR'), `bugün ${today.champions}`, 'text-neon-gold'],
+    ['Ortalama Ulaşılan Durak', `${avg(all.avgStage)} / 8`, `bugün ${avg(today.avgStage)}`, 'text-neon-blue'],
+  ];
+  return (
+    <div className="flex items-stretch gap-3 border-b border-white/10 bg-space-900/40 px-8 py-3">
+      {cards.map(([label, value, sub, color]) => (
+        <div key={label} className="flex-1 rounded-xl border border-white/10 bg-white/5 px-4 py-2">
+          <div className="truncate text-[13px] font-bold text-white/50">{label}</div>
+          <div className={`text-[34px] font-bold italic leading-tight ${color}`}>{value}</div>
+          <div className="text-[13px] text-white/40">{sub}</div>
+        </div>
+      ))}
+      <button
+        onClick={() => downloadReport(logs, settings)}
+        className={`${btn} w-[230px] shrink-0 border-neon-green bg-neon-green/15 text-neon-green hover:bg-neon-green/25 leading-tight`}
+        title="Özet + saatlik dağılım + kalan stok + tüm oyun geçmişi (Excel için ; ayraçlı)"
+      >
+        ⬇ Etkinlik Raporunu İndir (CSV)
+      </button>
+    </div>
+  );
+}
+
+/** Saatlik Yoğunluk: seçilen günün saat saat oyun / ödül sayıları */
+function HourlyChart({ settings, logs }: { settings: Settings; logs: PlayLog[] }) {
+  const days = useMemo(() => daysWithPlays(logs), [logs]);
+  const [day, setDay] = useState<string | null>(null);
+  const shown = day && days.includes(day) ? day : (days[0] ?? dayOf(Date.now()));
+  const buckets = useMemo(() => hourly(logs, settings).filter((b) => b.day === shown), [logs, settings, shown]);
+  // görünen saat aralığı: verinin olduğu ilk–son saat (en az 10:00–20:00 penceresi)
+  const lo = Math.min(10, ...buckets.map((b) => b.hour));
+  const hi = Math.max(19, ...buckets.map((b) => b.hour));
+  const hours = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+  const max = Math.max(1, ...buckets.map((b) => b.plays));
+  const peak = buckets.reduce<(typeof buckets)[number] | null>((m, b) => (!m || b.plays > m.plays ? b : m), null);
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/5 p-5">
+      <div className="mb-4 flex items-center gap-3">
+        <div className="font-bold text-[18px]">Saatlik Yoğunluk</div>
+        {peak && (
+          <div className="text-[14px] text-white/50">
+            En yoğun: <b className="text-white">{hourRange(peak.hour)}</b> · {peak.plays} oyun
+          </div>
+        )}
+        <select value={shown} onChange={(e) => setDay(e.target.value)} className="ml-auto rounded-lg border border-white/15 bg-space-900 px-3 py-1.5 text-[15px] text-white">
+          {(days.length ? days : [shown]).map((d) => (
+            <option key={d} value={d}>
+              {new Date(`${d}T12:00:00`).toLocaleDateString('tr-TR', { day: '2-digit', month: 'long', weekday: 'short' })}
+            </option>
+          ))}
+        </select>
+        <div className="flex items-center gap-3 text-[13px] text-white/50">
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-neon-blue/70" /> oyun</span>
+          <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-neon-green" /> ödül</span>
+        </div>
+      </div>
+      <div className="flex h-[170px] items-end gap-2">
+        {hours.map((h) => {
+          const b = buckets.find((x) => x.hour === h);
+          const plays = b?.plays ?? 0;
+          const prizes = b?.prizes ?? 0;
+          return (
+            <div key={h} className="flex h-full flex-1 flex-col items-center justify-end" title={`${hourRange(h)} · ${plays} oyun · ${prizes} ödül`}>
+              <div className="mb-1 text-[13px] font-bold text-white/70">{plays || ''}</div>
+              <div className="relative w-full overflow-hidden rounded-t bg-neon-blue/70" style={{ height: `${(plays / max) * 120}px` }}>
+                <div className="absolute bottom-0 left-0 right-0 bg-neon-green" style={{ height: plays ? `${(prizes / plays) * 100}%` : 0 }} />
+              </div>
+              <div className="mt-1 text-[12px] text-white/45">{String(h).padStart(2, '0')}</div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
