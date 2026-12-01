@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { telemetry } from '../game/engine';
 import { frame } from './frame';
-import { skyInto } from './sky';
+import { horizonInto, nebulaVisibility, skyInto, starVisibility } from './sky';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -22,16 +22,17 @@ function SkyAndFog() {
         side: THREE.BackSide,
         depthWrite: false,
         fog: false,
-        uniforms: { top: { value: new THREE.Color() }, bot: { value: new THREE.Color() }, glow: { value: 0 }, t: { value: 0 } },
+        uniforms: { top: { value: new THREE.Color() }, bot: { value: new THREE.Color() }, glow: { value: 0 }, bandColor: { value: new THREE.Color() }, t: { value: 0 } },
         vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
         fragmentShader: `
-          uniform vec3 top; uniform vec3 bot; uniform float glow; uniform float t; varying vec3 vP;
+          uniform vec3 top; uniform vec3 bot; uniform float glow; uniform vec3 bandColor; uniform float t; varying vec3 vP;
           void main(){
             float h = smoothstep(-0.35, 0.65, vP.y);
             vec3 c = mix(bot, top, h);
-            // ufuk parıltısı (zirvede altın aurora tabanı)
+            // ufuk parıltısı: alçakta güneş yansıması, stratosferde kızıl/amber gün batımı, zirvede altın aurora tabanı
             float band = exp(-pow((vP.y + 0.08) * 9.0, 2.0));
-            c += vec3(0.95, 0.62, 0.2) * band * glow * (0.85 + 0.15 * sin(t * 0.7 + vP.x * 4.0));
+            float halo = exp(-pow((vP.y + 0.02) * 3.2, 2.0)) * 0.35; // geniş, yumuşak hale
+            c += bandColor * (band + halo) * glow * (0.85 + 0.15 * sin(t * 0.7 + vP.x * 4.0));
             gl_FragColor = vec4(c, 1.0);
           }`,
       }),
@@ -51,7 +52,7 @@ function SkyAndFog() {
     skyInto(alt.current, cache.top, cache.bot, cache.fog);
     (mat.uniforms.top.value as THREE.Color).copy(cache.top);
     (mat.uniforms.bot.value as THREE.Color).copy(cache.bot);
-    mat.uniforms.glow.value = Math.max(0, (alt.current - 0.82) / 0.18) * 0.55;
+    mat.uniforms.glow.value = horizonInto(alt.current, mat.uniforms.bandColor.value as THREE.Color);
     mat.uniforms.t.value = frame.time;
     fog.color.copy(cache.fog);
     ref.current!.position.copy(camera.position);
@@ -187,9 +188,9 @@ function Stars() {
   useFrame(() => {
     const m = ref.current!;
     const t = frame.time;
-    // derin uzayda yıldızlar parlar: alçakta soluk, Durak 6'dan sonra tam parlaklık
+    // derin uzayda yıldızlar parlar: alçakta soluk, Durak 3–4'te belirmeye başlar, Durak 6'dan sonra tam parlaklık
     const alt = telemetry.active ? telemetry.altitude : 0;
-    const target = 0.35 + 0.65 * Math.max(0, Math.min(1, (alt - 0.5) / 0.3));
+    const target = 0.3 + 0.7 * starVisibility(alt);
     glow.current += (target - glow.current) * Math.min(1, frame.dt * 2);
     const k = glow.current;
     if (Math.abs(mat.color.r - 2.4 * k) > 0.002) mat.color.setRGB(2.4 * k, 2.1 * k, 1.3 * k);
@@ -245,10 +246,65 @@ function Aurora() {
   );
 }
 
+/**
+ * Uzak nebula ışıltısı (GLSL, additive): yalnızca yörüngede (Durak 7–8) belirir. Kameranın arkasındaki
+ * gökyüzü kubbesinin önünde, kamerayla birlikte yükselen tek bir düzlem; ucuz değer-gürültüsü (fbm) ile
+ * mor / camgöbeği / pembe bulutsu. Bloom eşiğinin altında kalır (arka plan, dikkat çekmez).
+ */
+function Nebula() {
+  const ref = useRef<THREE.Mesh>(null);
+  const { camera } = useThree();
+  const vis = useRef(0);
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        toneMapped: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: { t: { value: 0 }, amp: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: `
+          uniform float t; uniform float amp; varying vec2 vUv;
+          float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float n(vec2 p){ vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
+            return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+          float fbm(vec2 p){ float s = 0.0; float a = 0.5; for (int k = 0; k < 4; k++){ s += a * n(p); p *= 2.03; a *= 0.5; } return s; }
+          void main(){
+            vec2 p = vUv * vec2(4.0, 2.2) + vec2(t * 0.01, 0.0);
+            float d = fbm(p + fbm(p * 0.7 + 3.1));
+            float edge = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x) * smoothstep(0.0, 0.3, vUv.y) * smoothstep(1.0, 0.6, vUv.y);
+            vec3 col = mix(vec3(0.42, 0.12, 0.85), vec3(0.0, 0.75, 0.95), smoothstep(0.35, 0.75, d));
+            col = mix(col, vec3(0.95, 0.25, 0.7), smoothstep(0.62, 0.9, fbm(p * 1.7 - 5.0)) * 0.6);
+            float a = smoothstep(0.38, 0.85, d) * edge * amp;
+            gl_FragColor = vec4(col * a * 0.55, 1.0);
+          }`,
+      }),
+    [],
+  );
+  useFrame(() => {
+    const m = ref.current!;
+    const target = telemetry.active ? nebulaVisibility(telemetry.altitude) : 0;
+    vis.current += (target - vis.current) * Math.min(1, frame.dt * 1.5);
+    m.visible = vis.current > 0.01;
+    if (!m.visible) return;
+    mat.uniforms.amp.value = vis.current;
+    mat.uniforms.t.value = frame.time;
+    m.position.set(camera.position.x * 0.3, camera.position.y + 10, camera.position.z - 120);
+  });
+  return (
+    <mesh ref={ref} material={mat} renderOrder={-9} visible={false} frustumCulled={false}>
+      <planeGeometry args={[280, 150, 1, 1]} />
+    </mesh>
+  );
+}
+
 export function World() {
   return (
     <>
       <SkyAndFog />
+      <Nebula />
       <Clouds />
       <Planets />
       <Stars />

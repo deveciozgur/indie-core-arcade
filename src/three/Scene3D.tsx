@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { sceneBus } from '../game/bus';
+import { telemetry } from '../game/engine';
 import type { Settings } from '../lib/types';
 import { clamp01, DampedShake, easeInOut, easeOutBack, Spring } from './anim';
 import { Effects } from './Effects';
@@ -149,14 +150,18 @@ function CameraRig() {
     () =>
       sceneBus.on((e) => {
         const t = frame.time;
-        if (e.type === 'countdown' && e.n === 0) shakeV.hit(t, 0.16);
+        // kalkış: hafif titreşim
+        if (e.type === 'countdown' && e.n === 0) shakeV.hit(t, 0.12);
         if (e.type === 'hit') {
           // kaliteye göre kamera darbesi: MÜKEMMEL en güçlü
           const hs = hitStopFor(e.grade);
           rig.current.boostUntil = t + hs + (e.grade === 'perfect' ? 0.16 : 0.12);
           rig.current.boostFov = e.grade === 'perfect' ? 65 : e.grade === 'great' ? 62 : 59;
-          shakeV.hit(t + hs, e.grade === 'perfect' ? 0.15 : e.grade === 'great' ? 0.08 : 0.05);
+          // kademeli sarsıntı: yüksek duraklarda (6–8) daha tok darbe
+          const heavy = e.index >= 5 ? 1.25 + (e.index - 5) * 0.2 : 1;
+          shakeV.hit(t + hs, (e.grade === 'perfect' ? 0.15 : e.grade === 'great' ? 0.08 : 0.05) * heavy);
           if (e.grade === 'close') shakeH.hit(t + hs, 0.06);
+          if (e.index >= 5) shakeH.hit(t + hs, 0.03 * heavy);
         }
         if (e.type === 'fail') shakeH.hit(t, 0.28);
         if (e.type === 'summit') shakeV.hit(t, 0.2);
@@ -392,11 +397,19 @@ const _u = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 
-/** Key (sıcak) + Fill (mavi-mor) + Rim (kontur) ışıkları; key ışığı gölgeyi rokete odaklar */
+// irtifa ışık paleti: yer (gündüz) → yörünge (karanlık ortam + neon kenar ışığı)
+const L_LOW = { hemiSky: new THREE.Color('#dbeafe'), hemiGround: new THREE.Color('#6d5bd0'), rim: new THREE.Color('#bff6ff'), fill: new THREE.Color('#8f7dff') };
+const L_HIGH = { hemiSky: new THREE.Color('#3a3f8f'), hemiGround: new THREE.Color('#2a1656'), rim: new THREE.Color('#3ee8ff'), fill: new THREE.Color('#d24dff') };
+
+/** Key (sıcak) + Fill (mavi-mor) + Rim (kontur) ışıkları; key ışığı gölgeyi rokete odaklar.
+ *  Yükseldikçe ortam ışığı kararır, rim ışığı neon camgöbeğine, fill ışığı neon pembeye döner (yörünge siluet ışığı).
+ *  Yalnızca renk / yoğunluk değişir (ışık sayısı sabit → materyaller yeniden derlenmez). */
 function Lights() {
   const key = useRef<THREE.DirectionalLight>(null);
   const rim = useRef<THREE.DirectionalLight>(null);
   const fill = useRef<THREE.DirectionalLight>(null);
+  const hemi = useRef<THREE.HemisphereLight>(null);
+  const altS = useRef(0);
   const { scene } = useThree();
   useEffect(() => {
     const tgt = new THREE.Object3D();
@@ -426,10 +439,24 @@ function Lights() {
     k.target.updateMatrixWorld();
     rim.current!.position.set(-3, y + 4, -8);
     fill.current!.position.set(-7, y + 1, 4);
+    // irtifa ışığı (yumuşak geçiş)
+    const target = telemetry.active ? telemetry.altitude : 0;
+    altS.current += (target - altS.current) * Math.min(1, frame.dt * 2);
+    const s = Math.max(0, Math.min(1, (altS.current - 0.45) / 0.45));
+    const e = s * s * (3 - 2 * s);
+    const h = hemi.current!;
+    h.color.copy(L_LOW.hemiSky).lerp(L_HIGH.hemiSky, e);
+    h.groundColor.copy(L_LOW.hemiGround).lerp(L_HIGH.hemiGround, e);
+    h.intensity = 0.7 - 0.25 * e;
+    rim.current!.color.copy(L_LOW.rim).lerp(L_HIGH.rim, e);
+    rim.current!.intensity = 3.2 + 2.6 * e;
+    fill.current!.color.copy(L_LOW.fill).lerp(L_HIGH.fill, e);
+    fill.current!.intensity = 1.1 + 0.6 * e;
+    k.intensity = 2.4 - 0.5 * e;
   });
   return (
     <>
-      <hemisphereLight args={['#dbeafe', '#6d5bd0', 0.7]} />
+      <hemisphereLight ref={hemi} args={['#dbeafe', '#6d5bd0', 0.7]} />
       <directionalLight
         ref={key}
         color="#fff1d6"

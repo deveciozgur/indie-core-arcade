@@ -3,6 +3,8 @@ import { motion } from 'framer-motion';
 import type { PlayLog, Settings } from '../lib/types';
 import { DEFAULT_STAGES } from '../lib/defaults';
 import { todayTop } from '../lib/leaderboard';
+import { sceneBus } from '../game/bus';
+import { frame } from '../three/frame';
 import { Prize3D } from '../three/Prize3D';
 import { PrizeIcon } from './PrizeIcon';
 
@@ -34,6 +36,22 @@ export function ResultScreen({ settings, log, onDone, paused = false }: Props & 
     const i = todayTop().findIndex((e) => e.id === log.id);
     return i >= 0 ? i + 1 : null;
   }, [log.id]);
+
+  // ödül kazanıldıysa 3D sahnede havai fişekler (büyük ödülde daha sık); ESC menüsünde durur.
+  // Mevcut kıvılcım / konfeti havuzlarını kullanır (yeni nesne yok, sızıntı yok).
+  useEffect(() => {
+    if (!stage) return;
+    let n = 0;
+    const max = gold ? 12 : 6;
+    const iv = window.setInterval(() => {
+      if (sceneBus.paused) return;
+      if (n >= max) return clearInterval(iv);
+      const side = n++ % 2 ? 1 : -1;
+      sceneBus.emit({ type: 'firework', x: side * (1.6 + Math.random() * 2.8), y: frame.focusY + 1 + Math.random() * 2.8, z: -1.5 - Math.random() * 2 });
+    }, gold ? 520 : 800);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const skip = setTimeout(() => setCanSkip(true), 2000);
@@ -113,6 +131,16 @@ export function ResultScreen({ settings, log, onDone, paused = false }: Props & 
         animate={{ rotate: 360 }}
         transition={{ repeat: Infinity, duration: 30, ease: 'linear' }}
       />
+
+      {/* ödülde kartın arkasında nabız gibi atan ışıma (god-ray merkezi) */}
+      {stage && (
+        <motion.div
+          className="pointer-events-none absolute left-1/2 top-1/2 h-[1300px] w-[1300px] -ml-[650px] -mt-[650px] rounded-full"
+          style={{ background: `radial-gradient(circle, ${gold ? 'rgba(255,211,42,.55)' : 'rgba(56,240,255,.38)'} 0%, ${gold ? 'rgba(255,165,2,.18)' : 'rgba(108,92,231,.14)'} 35%, transparent 65%)` }}
+          animate={{ scale: [0.92, 1.06, 0.92], opacity: [0.75, 1, 0.75] }}
+          transition={{ repeat: Infinity, duration: 2.2, ease: 'easeInOut' }}
+        />
+      )}
 
       {confetti.map((c, i) => (
         <motion.div

@@ -28,6 +28,7 @@ export function Rocket() {
   const fins = useRef<(THREE.Group | null)[]>([]);
   const flameOuter = useRef<THREE.Mesh>(null);
   const flameInner = useRef<THREE.Mesh>(null);
+  const flameHalo = useRef<THREE.Mesh>(null);
   const nozzleGlow = useRef<THREE.MeshBasicMaterial>(null);
   const light = useRef<THREE.PointLight>(null);
   const chute = useRef<THREE.Group>(null);
@@ -100,6 +101,8 @@ export function Rocket() {
       // HDR (>1) renkler → bloom yalnızca alevi parlatır
       flameOuter: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.1, 0.25), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }),
       flameInner: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.4, 2.6), transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }),
+      // dış neon hale: geniş, kısa, camgöbeği plazma kılıfı (iç çekirdek beyaz-sarı · gövde turuncu · hale cyan)
+      flameHalo: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.9, 2.6), transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }),
     }),
     [],
   );
@@ -251,7 +254,11 @@ export function Rocket() {
     const L = thrust > 0.02 ? (0.35 + thrust * 1.1) * flick : 0.0001;
     flameOuter.current!.scale.set(1 + thrust * 0.25, L, 1 + thrust * 0.25);
     flameInner.current!.scale.set(0.55, L * 0.62, 0.55);
-    flameOuter.current!.visible = flameInner.current!.visible = thrust > 0.02;
+    // neon hale: gövdeden geniş, daha kısa; itki arttıkça (yüksek duraklar, vuruş) parlar ve titrer
+    const hf = 1 + Math.sin(t * 17 + 1.3) * 0.1;
+    flameHalo.current!.scale.set((1.55 + thrust * 0.35) * hf, L * 0.78, (1.55 + thrust * 0.35) * hf);
+    mats.flameHalo.opacity = Math.min(0.55, 0.12 + thrust * 0.3) * (0.85 + Math.sin(t * 29) * 0.15);
+    flameOuter.current!.visible = flameInner.current!.visible = flameHalo.current!.visible = thrust > 0.02;
     const ng = nozzleGlow.current!;
     ng.opacity = Math.min(1, Math.max(glow, hot));
     ng.color.copy(glowCold).lerp(glowHot, hot);
@@ -316,6 +323,7 @@ export function Rocket() {
                 </mesh>
               </group>
               <group ref={flameRoot} position={[0, -1.66, 0]}>
+                <mesh ref={flameHalo} geometry={geo.flameG} material={mats.flameHalo} />
                 <mesh ref={flameOuter} geometry={geo.flameG} material={mats.flameOuter} />
                 <mesh ref={flameInner} geometry={geo.flameG} material={mats.flameInner} />
                 <pointLight ref={light} color="#ff9a3c" distance={6} decay={2} position={[0, -0.3, 0]} />

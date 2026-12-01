@@ -26,6 +26,7 @@ const C = {
   eFlame: new THREE.Color(3.6, 1.6, 0.2),
   eCoral: new THREE.Color(3.6, 0.5, 0.6),
   eBolt: new THREE.Color(2.2, 3.8, 4.2),
+  eCyan: new THREE.Color(0.4, 3.4, 4.2),
 };
 
 /** Kapı üzerinde akan enerji şeritleri (GLSL): torus uv.x boyunca kayan, keskin uçlu ışık paketleri */
@@ -272,10 +273,13 @@ export function Gates({ settings, playing }: { settings: Settings; playing: bool
       disc.scale.setScalar(R * (1 + e * 3.6));
       tor.scale.setScalar(1 + e * 2.4);
       const dm = discMats[k];
-      const sc = shocks.gold[k] === 1 ? C.eGold : shocks.gold[k] === 2 ? C.eFlame : C.eLime;
-      (dm.uniforms.uColor.value as THREE.Color).copy(sc);
+      const perfect = shocks.gold[k] === 1;
+      const sc = perfect ? C.eGold : shocks.gold[k] === 2 ? C.eFlame : C.eLime;
+      // PERFECT: çift renkli şok dalgası — camgöbeği disk + altın halka (daha geniş yayılır)
+      (dm.uniforms.uColor.value as THREE.Color).copy(perfect ? C.eCyan : sc);
       dm.uniforms.uFade.value = 1 - u;
       dm.uniforms.uThick.value = 0.25 - u * 0.15;
+      if (perfect) disc.scale.setScalar(R * (1 + e * 4.6));
       torusShockMats[k].color.copy(sc);
       torusShockMats[k].opacity = (1 - u) * 0.9;
     }

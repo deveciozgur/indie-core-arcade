@@ -162,6 +162,17 @@ export function Fx() {
     return sceneBus.on((e) => {
       if (e.type === 'countdown' && e.n === 0) {
         burstSmoke(0, -1.7, 40, 5, 1.4);
+        // rampadan yanlara yayılan hacimsel duman halkası (yere yapışık, iri, uzun ömürlü) + zeminde seken kıvılcımlar
+        for (let k = 0; k < 34; k++) {
+          const a = (k / 34) * Math.PI * 2 + rand(-0.08, 0.08);
+          const s = rand(4.5, 8.5);
+          P.smoke.spawn(Math.cos(a) * 0.6, -1.85 + rand(-0.05, 0.1), Math.sin(a) * 0.6, Math.cos(a) * s, rand(0.1, 0.6), Math.sin(a) * s, rand(1.4, 2.1), rand(0.38, 0.6));
+        }
+        for (let k = 0; k < 40; k++) {
+          const a = rand(0, Math.PI * 2);
+          const s = rand(5, 10);
+          P.spark.spawn(Math.cos(a) * 0.4, -1.8, Math.sin(a) * 0.4, Math.cos(a) * s, rand(0.5, 2.5), Math.sin(a) * s, rand(0.3, 0.6), rand(0.5, 0.9));
+        }
         // kenetleme kolu menteşelerinden kıvılcım
         for (let k = 0; k < 3; k++) {
           const a = (k * Math.PI * 2) / 3 + Math.PI / 2;

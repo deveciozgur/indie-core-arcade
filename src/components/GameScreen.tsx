@@ -164,14 +164,55 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
 
   return (
     <div className="absolute inset-0 pointer-events-none">
-      {/* üst HUD hapı */}
-      <div className="absolute left-1/2 top-6 -translate-x-1/2 flex items-center gap-3">
-        <div className="flex items-center gap-3 whitespace-nowrap rounded-full bg-white py-2 pl-2 pr-6" style={{ boxShadow: `0 6px 0 ${gold ? '#d9a800' : '#c7d2fe'}, 0 14px 24px -10px rgba(30,27,75,.4)` }}>
-          <span className="grid h-[48px] min-w-[48px] place-items-center rounded-full px-3 font-display text-[26px] font-bold text-white" style={{ background: gold ? '#ffd32a' : '#38bdf8' }}>
-            {Math.min(p.stageIdx + 1, 8)}/8
-          </span>
-          <span className="font-display text-[24px] font-bold text-ink">{target?.prize}</span>
-          <span className="rounded-full bg-[#eef1fb] px-3 py-0.5 font-display text-[17px] font-bold text-ink/60">±{st?.toleranceMs} ms</span>
+      {/* üst HUD: koyu neon cam kart — durak sayacı (pop), ödül, tolerans ve 8 basamaklı uzay ölçer */}
+      <div className="absolute left-1/2 top-6 -translate-x-1/2 flex items-start gap-3">
+        <div
+          className="max-w-[700px] rounded-[22px] px-3 pb-2.5 pt-2"
+          style={{
+            background: 'rgba(7, 9, 19, 0.72)',
+            backdropFilter: 'blur(10px)',
+            WebkitBackdropFilter: 'blur(10px)',
+            border: `1.5px solid ${gold ? 'rgba(255,211,42,.75)' : 'rgba(56,240,255,.55)'}`,
+            boxShadow: `0 0 22px ${gold ? 'rgba(255,211,42,.28)' : 'rgba(56,240,255,.22)'}, inset 0 1px 0 rgba(255,255,255,.08), 0 14px 28px -12px rgba(0,0,0,.6)`,
+          }}
+        >
+          <div className="flex items-center gap-3 whitespace-nowrap">
+            <motion.span
+              key={p.stageIdx}
+              initial={{ scale: 1.45 }}
+              animate={{ scale: 1 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 14 }}
+              className="grid h-[46px] min-w-[64px] place-items-center rounded-[14px] px-2 font-display text-[26px] font-bold"
+              style={{ background: gold ? 'linear-gradient(180deg,#ffe066,#ffb300)' : 'linear-gradient(180deg,#5ff3ff,#1aa7d8)', color: gold ? '#1e1b4b' : '#041018', boxShadow: `0 0 16px ${gold ? 'rgba(255,211,42,.6)' : 'rgba(56,240,255,.55)'}` }}
+            >
+              {Math.min(p.stageIdx + 1, 8)}/8
+            </motion.span>
+            <span className="min-w-0 truncate font-display text-[24px] font-bold text-white" style={{ textShadow: '0 2px 10px rgba(0,0,0,.5)' }}>
+              {target?.prize}
+            </span>
+            <span className="shrink-0 rounded-full border border-white/15 bg-white/10 px-3 py-0.5 font-display text-[16px] font-bold text-white/75">±{st?.toleranceMs} ms</span>
+          </div>
+          {/* 8 basamaklı ilerleme ölçeri: geçilen yeşil · aktif nabız · kalan sönük; 7–8 altın */}
+          <div className="mt-2 flex gap-1.5">
+            {Array.from({ length: 8 }, (_, i) => {
+              const done = i < p.passed;
+              const cur = i === p.stageIdx && !done && !p.failed;
+              const failedHere = p.failed && i === p.stageIdx;
+              const big = i >= 6;
+              return (
+                <motion.div
+                  key={i}
+                  className="h-[7px] flex-1 rounded-full"
+                  animate={cur ? { opacity: [0.55, 1, 0.55] } : { opacity: 1 }}
+                  transition={cur ? { repeat: Infinity, duration: 0.9 } : { duration: 0.2 }}
+                  style={{
+                    background: failedHere ? '#ff4757' : done ? '#2ed573' : cur ? (big ? '#ffd32a' : '#38f0ff') : big ? 'rgba(255,211,42,.22)' : 'rgba(255,255,255,.14)',
+                    boxShadow: done ? '0 0 8px rgba(46,213,115,.8)' : cur ? `0 0 10px ${big ? 'rgba(255,211,42,.9)' : 'rgba(56,240,255,.9)'}` : 'none',
+                  }}
+                />
+              );
+            })}
+          </div>
         </div>
         {turbo && p.stageIdx < 2 && (
           <motion.div initial={{ scale: 0, rotate: -15 }} animate={{ scale: 1, rotate: -6 }} transition={{ type: 'spring', stiffness: 500, damping: 14 }} className="rounded-full bg-flame px-4 py-2 font-display text-[22px] font-bold text-white" style={{ boxShadow: '0 5px 0 #d68600' }}>
@@ -191,20 +232,26 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
               exit={{ scale: 0.4, opacity: 0, y: -40 }}
               transition={{ duration: 0.55, times: [0, 0.4, 0.7, 1] }}
               className="grid place-items-center rounded-full text-center"
-              style={{
-                width: p.combo >= 8 ? 170 : 120 + p.combo * 6,
-                height: p.combo >= 8 ? 170 : 120 + p.combo * 6,
-                background: p.combo >= 8 ? 'radial-gradient(circle at 35% 30%, #fff6b0, #ffd32a 55%, #ffa502)' : p.combo >= 5 ? 'radial-gradient(circle at 35% 30%, #ffc56b, #ffa502 60%, #ff7a00)' : 'radial-gradient(circle at 35% 30%, #7af0a6, #2ed573 60%, #1fa85a)',
-                boxShadow: `0 8px 0 ${p.combo >= 5 ? '#c27400' : '#1a8a4a'}, 0 0 ${20 + p.combo * 6}px ${p.combo >= 8 ? '#ffd32a' : p.combo >= 5 ? '#ffa502' : '#2ed573'}`,
-              }}
+              style={(() => {
+                // koyu cam rozet + seviye rengi neon halka (yeşil → turuncu → altın)
+                const c = p.combo >= 8 ? '#ffd32a' : p.combo >= 5 ? '#ffa502' : '#2ed573';
+                const size = p.combo >= 8 ? 170 : 120 + p.combo * 6;
+                return {
+                  width: size,
+                  height: size,
+                  background: `radial-gradient(circle at 35% 28%, ${c}55, rgba(7,9,19,.78) 62%)`,
+                  backdropFilter: 'blur(8px)',
+                  WebkitBackdropFilter: 'blur(8px)',
+                  border: `3px solid ${c}`,
+                  boxShadow: `0 0 ${18 + p.combo * 5}px ${c}, inset 0 0 22px ${c}66`,
+                };
+              })()}
             >
               <div>
-                <div className="font-display font-bold leading-none text-white" style={{ fontSize: p.combo >= 8 ? 64 : 54, textShadow: '0 4px 0 rgba(30,27,75,.35)' }}>
+                <div className="font-display font-bold leading-none text-white" style={{ fontSize: p.combo >= 8 ? 64 : 54, textShadow: `0 0 14px ${p.combo >= 8 ? '#ffd32a' : p.combo >= 5 ? '#ffa502' : '#2ed573'}` }}>
                   x{p.combo}
                 </div>
-                <div className="font-display text-[18px] font-bold text-white/95" style={{ textShadow: '0 2px 0 rgba(30,27,75,.3)' }}>
-                  {p.combo >= 8 ? 'ZİRVE!' : 'KOMBO'}
-                </div>
+                <div className="font-display text-[18px] font-bold tracking-wider text-white/90">{p.combo >= 8 ? 'ZİRVE!' : 'KOMBO'}</div>
               </div>
             </motion.div>
           )}

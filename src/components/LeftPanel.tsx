@@ -44,10 +44,19 @@ export function LeftPanel({ settings, logs, inGame, progress }: Props) {
 
       <AnimatePresence mode="wait">
         {inGame && progress ? (
-          <motion.div key="flight" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={{ type: 'spring', stiffness: 300, damping: 20 }} className="card3d shrink-0 p-6" style={{ ['--edge' as string]: '#38bdf8' }}>
-            <div className="font-display text-[24px] font-bold text-ink">🚀 Canlı Uçuş</div>
+          <motion.div
+            key="flight"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9 }}
+            transition={{ type: 'spring', stiffness: 300, damping: 20 }}
+            className="shrink-0 rounded-[26px] p-6"
+            // koyu neon cam kart (oyun HUD'u ile aynı dil)
+            style={{ background: 'rgba(7, 9, 19, 0.72)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)', border: '1.5px solid rgba(56,240,255,.5)', boxShadow: '0 0 22px rgba(56,240,255,.18), inset 0 1px 0 rgba(255,255,255,.08), 0 18px 30px -14px rgba(0,0,0,.6)' }}
+          >
+            <div className="font-display text-[24px] font-bold text-white">🚀 Canlı Uçuş</div>
             <div className="mt-3 grid grid-cols-3 gap-3">
-              <Stat label="DURAK" value={`${Math.min(progress.stageIdx + 1, 8)}/8`} color="#38bdf8" />
+              <Stat label="DURAK" value={`${Math.min(progress.stageIdx + 1, 8)}/8`} color="#38f0ff" />
               <Stat label="KOMBO" value={progress.combo > 1 ? `x${progress.combo}` : '—'} color="#ffa502" />
               <Stat
                 label="SON VURUŞ"
@@ -56,15 +65,15 @@ export function LeftPanel({ settings, logs, inGame, progress }: Props) {
                 color={progress.failed ? '#ff4757' : '#2ed573'}
               />
             </div>
-            <div className="mt-3 flex items-baseline justify-between rounded-2xl bg-[#fff7d6] px-4 py-2">
-              <span className="font-body text-[13px] font-bold tracking-wider text-ink/55">UÇUŞ SKORU</span>
-              <motion.span key={progress.score} initial={{ scale: 1.35 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 14 }} className="font-display text-[34px] font-bold leading-tight text-[#d99a00]">
+            <div className="mt-3 flex items-baseline justify-between rounded-2xl border border-[#ffd32a]/30 bg-[#ffd32a]/10 px-4 py-2">
+              <span className="font-body text-[13px] font-bold tracking-wider text-white/55">UÇUŞ SKORU</span>
+              <motion.span key={progress.score} initial={{ scale: 1.35 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 14 }} className="font-display text-[34px] font-bold leading-tight text-[#ffd32a]" style={{ textShadow: '0 0 12px rgba(255,211,42,.45)' }}>
                 {progress.score.toLocaleString('tr-TR')}
               </motion.span>
             </div>
             {progress.player && (
-              <div className="mt-3 font-body text-[18px] text-ink/60">
-                Pilot: <b className="text-ink">{progress.player}</b>
+              <div className="mt-3 font-body text-[18px] text-white/60">
+                Pilot: <b className="text-white">{progress.player}</b>
               </div>
             )}
           </motion.div>
@@ -178,12 +187,13 @@ function LogoBadge({ settings }: { settings: Settings }) {
 
 function Stat({ label, value, unit, color }: { label: string; value: string; unit?: string; color: string }) {
   return (
-    <div className="rounded-2xl px-3 py-2.5" style={{ background: `${color}1f` }}>
-      <div className="font-body text-[13px] font-bold tracking-wider text-ink/55">{label}</div>
-      <div className="font-display text-[34px] font-bold leading-tight" style={{ color }}>
+    <div className="rounded-2xl border px-3 py-2.5" style={{ background: `${color}14`, borderColor: `${color}40` }}>
+      <div className="font-body text-[13px] font-bold tracking-wider text-white/55">{label}</div>
+      {/* değer değişince mikro ölçek "pop" */}
+      <motion.div key={value} initial={{ scale: 1.3 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 15 }} className="origin-left font-display text-[34px] font-bold leading-tight" style={{ color, textShadow: `0 0 12px ${color}55` }}>
         {value}
-        {unit && <span className="text-[17px] text-ink/45"> {unit}</span>}
-      </div>
+        {unit && <span className="text-[17px] text-white/45"> {unit}</span>}
+      </motion.div>
     </div>
   );
 }

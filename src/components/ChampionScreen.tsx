@@ -81,6 +81,14 @@ export function ChampionScreen({ settings, log, onDone }: Props) {
         transition={{ repeat: Infinity, duration: 40, ease: 'linear' }}
       />
 
+      {/* altın ışıma: ışın hüzmelerinin merkezinde nabız gibi atan parıltı (görevli onayı katmanının altında kalır) */}
+      <motion.div
+        className="pointer-events-none absolute left-1/2 top-1/2 h-[1600px] w-[1600px] -ml-[800px] -mt-[800px] rounded-full"
+        style={{ background: 'radial-gradient(circle, rgba(255,226,120,.6) 0%, rgba(255,165,2,.2) 32%, rgba(56,240,255,.06) 50%, transparent 66%)' }}
+        animate={{ scale: [0.9, 1.08, 0.9], opacity: [0.7, 1, 0.7] }}
+        transition={{ repeat: Infinity, duration: 2.4, ease: 'easeInOut' }}
+      />
+
       <div className="absolute inset-0 flex items-center justify-center">
         <motion.div
           initial={{ scale: 0.2, y: 420, rotate: -10 }}

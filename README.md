@@ -95,7 +95,13 @@ chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 ## VFX & Performance (Technical Art)
 
 - **Post-processing:** `src/three/Effects.tsx`: HDR (half-float) selective Bloom (threshold 1.2: only the HDR flame, plasma trail, sparks, gate energy currents and PS5 gold lights), Khronos PBR Neutral tone mapping, color grading, a cinematic vignette.
-- **Atmosphere:** `src/three/sky.ts` + `World.tsx`: a sky shader and scene fog that follow altitude: stages 1–2 day blue → 3–4 sunset orange → 5 stratosphere purple → 6 space navy → 7–8 near-black deep space, with a golden horizon glow + aurora at the summit. The stars are dim near the ground and reach full brightness (and twinkle bigger) from stage 6 up.
+- **Atmosphere:** `src/three/sky.ts` + `World.tsx`: a sky shader and scene fog that follow altitude:
+  - stages 1–3: deep blue-turquoise lower atmosphere with a warm sun glow on the horizon;
+  - stages 4–6: dark purple → navy stratosphere with a red/amber sunset band; the stars start to appear;
+  - stages 7–8: near-black orbit with a dense star field, a faint distant nebula (an additive fbm shader plane that follows the camera) and the golden aurora at the summit.
+  
+  The lights follow too (`Lights` in `Scene3D.tsx`): the ambient light dims and the rim / fill lights turn neon cyan / magenta in orbit (only colors and intensities change, so no shader recompiles).
+- **Rocket & pad:** a three-layer flame (white-yellow core, orange body, cyan neon halo cone that flickers with thrust); at launch a ring of large smoke billows rolls sideways off the pad with skidding sparks.
 - **VFX:** `Fx.tsx` (pooled InstancedMesh: plasma exhaust, exhaust rings, smoke, sparks, metallic double-sided confetti ribbons), `Trail.tsx` (camera-facing plasma ribbon), `SpeedLines.tsx` (warp lines), `Gates.tsx` (GLSL energy current, electric sparks, shockwave disc).
 - **Performance:** no object allocation in frame loops (cached vectors/colors, struct-of-arrays pools, a dead particle = scale 0), `dpr={[1, 1.5]}`, a single shadow-casting light (1024²), shader pre-compilation at startup, the victory light stays in the scene (so that a change in the light count doesn't recompile every shader).
 
@@ -114,7 +120,10 @@ chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 ## Game Feel & Juice
 
 - **Hit-stop:** a 35 ms motion freeze on a hit (40 ms on a PERFECT; only the flash + ring wave continue), then the rocket shoots forward. Engine timing isn't affected.
-- **PERFECT (inner 25% of the window):** a neon cyan/magenta "PERFECT!" flash with the sub-line *MÜKEMMEL İSABET* (perfect hit), a neon double screen-edge frame with a soft glow, the 40 ms hit-stop, and an extra thrust burst from the nozzle (a long plasma jet + shock rings) on top of the gold sparks.
+- **PERFECT (inner 25% of the window):** a neon cyan/magenta "PERFECT!" flash with the sub-line *MÜKEMMEL İSABET* (perfect hit), a neon double screen-edge frame with a soft glow, the 40 ms hit-stop, a two-tone shockwave at the gate (wider cyan disc + gold ring), and an extra thrust burst from the nozzle (a long plasma jet + shock rings) on top of the gold sparks.
+- **Camera shake:** light on launch, graded on hits by quality, and heavier (vertical + a little horizontal) on stages 6–8.
+- **Glass HUD:** in-game top bar, combo badge and the left "Canlı Uçuş" card are dark glass (`rgba(7, 9, 19, 0.72)`, blur, thin neon border); the top bar has an 8-segment stage meter (passed green, current pulsing cyan / gold on 7–8, failed red). Stage, combo, last hit and score values pop with a small scale spring when they change. The left badge and the prize tower keep their bright style.
+- **Celebration:** on any prize the result screen fires 3D fireworks (6 bursts, 12 and faster for big prizes; they stop while the ESC menu is open) and a pulsing radial glow behind the card; the champion screen gets a pulsing golden glow under its rays. Both stay under the staff PIN / hold layer.
 - **Hit quality (feedback only):** inner 25% MÜKEMMEL / perfect (gold sparks, strong camera punch) · middle HARİKA / great (green shockwave) · outer 10% KIL PAYI / SON ANDA / close call (orange).
 - **Late-press tolerance:** Admin → Genel → "Geç basma toleransı" (late-press tolerance, default 18 ms, 0 = off). It never exceeds 25% of the stage tolerance (PS5 ±12 ms → at most 3 ms), and it is never applied on stages with a stock/limit block or a win-rate intervention.
 - **Screen latency compensation:** TVs and monitors (especially with *Game Mode* off) show the picture 30–120 ms late, so players press late. Admin → Genel → "Ekran gecikmesi telafisi" (screen latency compensation, 0–150 ms, default 0) is subtracted from every press. The **Gecikme Kalibrasyonu** test measures it: a ball rises with the same approach curve as the rocket, the staff member presses SPACE as it touches the line, 3 warm-up + 10 measured tries; outliers are dropped and the median is suggested. The test is silent (speaker latency differs from the picture) and doesn't show per-try results (so the tester doesn't adjust). The attract demo's autopilot ignores the compensation.
