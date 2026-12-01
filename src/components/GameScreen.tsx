@@ -34,6 +34,8 @@ interface Pop {
   text: string;
   sub?: string;
   color: string;
+  /** PERFECT: neon parlama stili */
+  neon?: boolean;
 }
 
 let popId = 0;
@@ -62,9 +64,9 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
   }, [p]);
 
   useEffect(() => {
-    const pop = (text: string, color: string, sub?: string) => {
+    const pop = (text: string, color: string, sub?: string, neon = false) => {
       const id = ++popId;
-      setPops((s) => [...s.slice(-2), { id, text, sub, color }]);
+      setPops((s) => [...s.slice(-2), { id, text, sub, color, neon }]);
       setTimeout(() => setPops((s) => s.filter((x) => x.id !== id)), 1500);
     };
     const handle = (e: EngineEvent) => {
@@ -84,11 +86,12 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
           scoreRef.current += pts;
           const score = scoreRef.current;
           setP((s) => ({ ...s, passed: e.index + 1, combo: e.combo, lastDiff: e.diffMs, score }));
-          // isabet kalitesi: iç çekirdek / orta / kenar (yalnızca geri bildirim)
-          const label = e.grade === 'perfect' ? 'MÜKEMMEL!' : e.grade === 'great' ? 'HARİKA!' : 'KIL PAYI!';
-          const col = e.grade === 'perfect' ? '#ffd32a' : e.grade === 'great' ? '#2ed573' : '#ffa502';
+          // isabet kalitesi: iç çekirdek / orta / kenar (yalnızca geri bildirim); iç çekirdek = neon "PERFECT!" parlaması
           const ms = `${e.diffMs >= 0 ? '+' : '−'}${Math.abs(Math.round(e.diffMs))} ms`;
-          pop(label, col, `${e.grade === 'close' ? `SON ANDA! ${ms}` : ms} · +${pts.toLocaleString('tr-TR')}`);
+          const gain = `+${pts.toLocaleString('tr-TR')}`;
+          if (e.grade === 'perfect') pop('PERFECT!', '#eaffff', `MÜKEMMEL İSABET · ${ms} · ${gain}`, true);
+          else if (e.grade === 'great') pop('HARİKA!', '#2ed573', `${ms} · ${gain}`);
+          else pop('KIL PAYI!', '#ffa502', `SON ANDA! ${ms} · ${gain}`);
           break;
         }
         case 'decision':
@@ -231,9 +234,21 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
               transition={{ duration: 1.45, times: [0, 0.16, 0.3, 1], ease: ['easeOut', 'easeInOut', 'easeIn'] }}
               className="absolute text-center"
             >
-              <div className="whitespace-nowrap font-display text-[96px] font-bold leading-none text-outline" style={{ color: x.color, fontSize: x.text.startsWith('KOMBO') ? 64 : 96, marginTop: x.text.startsWith('KOMBO') ? 150 : 0 }}>
-                {x.text}
-              </div>
+              {x.neon ? (
+                // neon PERFECT: çift renkli parlama + kısa titreşimli ışık patlaması
+                <motion.div
+                  className="whitespace-nowrap font-display font-bold italic leading-none tracking-wide"
+                  style={{ color: x.color, fontSize: 118, WebkitTextStroke: '3px #00e5ff', textShadow: '0 0 10px #00f0ff, 0 0 28px #00f0ff, 0 0 60px #ff2bd6, 0 0 110px #ff2bd6' }}
+                  animate={{ opacity: [1, 0.55, 1, 0.8, 1], filter: ['brightness(2.2)', 'brightness(1)', 'brightness(1.6)', 'brightness(1)', 'brightness(1)'] }}
+                  transition={{ duration: 0.42, times: [0, 0.18, 0.36, 0.6, 1] }}
+                >
+                  {x.text}
+                </motion.div>
+              ) : (
+                <div className="whitespace-nowrap font-display text-[96px] font-bold leading-none text-outline" style={{ color: x.color, fontSize: x.text.startsWith('KOMBO') ? 64 : 96, marginTop: x.text.startsWith('KOMBO') ? 150 : 0 }}>
+                  {x.text}
+                </div>
+              )}
               {x.sub && <div className="mt-2 font-display text-[30px] font-bold text-white text-outline">{x.sub}</div>}
             </motion.div>
           ))}

@@ -40,6 +40,9 @@ export const frame = {
   mdt: 0,
 };
 
+/** Hit-stop süresi (sn): PERFECT vuruşta 40 ms dramatik duraksama, diğerlerinde 35 ms. Yalnızca görsel; motor zamanlamasını etkilemez. */
+export const hitStopFor = (grade: string) => (grade === 'perfect' ? 0.04 : 0.035);
+
 export const PALETTE = {
   white: '#ffffff',
   coral: '#ff4757',

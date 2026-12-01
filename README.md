@@ -94,7 +94,7 @@ chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 ## VFX & Performance (Technical Art)
 
 - **Post-processing:** `src/three/Effects.tsx`: HDR (half-float) selective Bloom (threshold 1.2: only the HDR flame, plasma trail, sparks, gate energy currents and PS5 gold lights), Khronos PBR Neutral tone mapping, color grading, a cinematic vignette.
-- **Atmosphere:** `src/three/sky.ts` + `World.tsx`: a sky shader and scene fog that follow altitude (day → sunset → space purple → a golden horizon glow + aurora at the summit).
+- **Atmosphere:** `src/three/sky.ts` + `World.tsx`: a sky shader and scene fog that follow altitude: stages 1–2 day blue → 3–4 sunset orange → 5 stratosphere purple → 6 space navy → 7–8 near-black deep space, with a golden horizon glow + aurora at the summit. The stars are dim near the ground and reach full brightness (and twinkle bigger) from stage 6 up.
 - **VFX:** `Fx.tsx` (pooled InstancedMesh: plasma exhaust, exhaust rings, smoke, sparks, metallic double-sided confetti ribbons), `Trail.tsx` (camera-facing plasma ribbon), `SpeedLines.tsx` (warp lines), `Gates.tsx` (GLSL energy current, electric sparks, shockwave disc).
 - **Performance:** no object allocation in frame loops (cached vectors/colors, struct-of-arrays pools, a dead particle = scale 0), `dpr={[1, 1.5]}`, a single shadow-casting light (1024²), shader pre-compilation at startup, the victory light stays in the scene (so that a change in the light count doesn't recompile every shader).
 
@@ -112,12 +112,14 @@ chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 
 ## Game Feel & Juice
 
-- **Hit-stop:** a 35 ms motion freeze on a hit (only the flash + ring wave continue), then the rocket shoots forward. Engine timing isn't affected.
+- **Hit-stop:** a 35 ms motion freeze on a hit (40 ms on a PERFECT; only the flash + ring wave continue), then the rocket shoots forward. Engine timing isn't affected.
+- **PERFECT (inner 25% of the window):** a neon cyan/magenta "PERFECT!" flash with the sub-line *MÜKEMMEL İSABET* (perfect hit), a neon double screen-edge frame with a soft glow, the 40 ms hit-stop, and an extra thrust burst from the nozzle (a long plasma jet + shock rings) on top of the gold sparks.
 - **Hit quality (feedback only):** inner 25% MÜKEMMEL / perfect (gold sparks, strong camera punch) · middle HARİKA / great (green shockwave) · outer 10% KIL PAYI / SON ANDA / close call (orange).
 - **Late-press tolerance:** Admin → Genel → "Geç basma toleransı" (late-press tolerance, default 18 ms, 0 = off). It never exceeds 25% of the stage tolerance (PS5 ±12 ms → at most 3 ms), and it is never applied on stages with a stock/limit block or a win-rate intervention.
 - **Screen latency compensation:** TVs and monitors (especially with *Game Mode* off) show the picture 30–120 ms late, so players press late. Admin → Genel → "Ekran gecikmesi telafisi" (screen latency compensation, 0–150 ms, default 0) is subtracted from every press. The **Gecikme Kalibrasyonu** test measures it: a ball rises with the same approach curve as the rocket, the staff member presses SPACE as it touches the line, 3 warm-up + 10 measured tries; outliers are dropped and the median is suggested. The test is silent (speaker latency differs from the picture) and doesn't show per-try results (so the tester doesn't adjust). The attract demo's autopilot ignores the compensation.
 - **Double-press lock:** presses within 180 ms after an accepted press are ignored (in Mode B an accidental second press after "continue" doesn't burn the stage).
-- **Tempo:** stages 4–6 add a focus vignette + a tightening tension sound · stages 7–8 add a heartbeat camera pulse + golden bloom flares.
+- **Tempo:** stages 4–6 add a focus vignette + a tightening tension sound; the heartbeat sound starts at stage 6.
+- **Critical stages 7–8:** while approaching, the camera moves in (dramatic zoom, closer on stage 8), a micro camera shake grows as the line gets closer (a few pixels; off in the attract demo), the camera pulses with the heartbeat, golden bloom flares, and a synthesized **riser** (two octave saws + a rising air sweep, about 1.5 octaves) climbs with the approach and cuts off sharply on the hit or burn.
 - **Interface:** a screen-edge energy pulse (120 ms), a growing combo badge on the right (x2 … x8 ZİRVE! / summit!), springy screen transitions.
 
 ## Daily Leaderboard: "Günün Pilotları" (pilots of the day)

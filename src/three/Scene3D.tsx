@@ -7,7 +7,7 @@ import type { Settings } from '../lib/types';
 import { clamp01, DampedShake, easeInOut, easeOutBack, Spring } from './anim';
 import { Effects } from './Effects';
 import { Fx } from './Fx';
-import { frame, U } from './frame';
+import { frame, hitStopFor, U } from './frame';
 import { Gates } from './Gates';
 import { LaunchPad } from './LaunchPad';
 import { buildPedestal, buildPrize } from './prizes';
@@ -97,8 +97,8 @@ function FrameSync() {
           frame.victoryAt = frame.time;
         }
         if (e.type === 'countdown' && e.n === 3) frame.victoryY = null;
-        // Hit-Stop: 35 ms (≈2 kare) hareket dondurma
-        if (e.type === 'hit') frame.hitStopUntil = frame.time + 0.035;
+        // Hit-Stop: 35 ms (≈2 kare) hareket dondurma; PERFECT'te 40 ms
+        if (e.type === 'hit') frame.hitStopUntil = frame.time + hitStopFor(e.grade);
       }),
     [],
   );
@@ -152,10 +152,11 @@ function CameraRig() {
         if (e.type === 'countdown' && e.n === 0) shakeV.hit(t, 0.16);
         if (e.type === 'hit') {
           // kaliteye göre kamera darbesi: MÜKEMMEL en güçlü
-          rig.current.boostUntil = t + 0.035 + (e.grade === 'perfect' ? 0.16 : 0.12);
+          const hs = hitStopFor(e.grade);
+          rig.current.boostUntil = t + hs + (e.grade === 'perfect' ? 0.16 : 0.12);
           rig.current.boostFov = e.grade === 'perfect' ? 65 : e.grade === 'great' ? 62 : 59;
-          shakeV.hit(t + 0.035, e.grade === 'perfect' ? 0.15 : e.grade === 'great' ? 0.08 : 0.05);
-          if (e.grade === 'close') shakeH.hit(t + 0.035, 0.06);
+          shakeV.hit(t + hs, e.grade === 'perfect' ? 0.15 : e.grade === 'great' ? 0.08 : 0.05);
+          if (e.grade === 'close') shakeH.hit(t + hs, 0.06);
         }
         if (e.type === 'fail') shakeH.hit(t, 0.28);
         if (e.type === 'summit') shakeV.hit(t, 0.2);
@@ -200,6 +201,13 @@ function CameraRig() {
         tx = Math.sin(t * 0.32) * 2.6;
         tz = 11 + Math.cos(t * 0.23) * 1.8;
         fovT += Math.sin(t * 0.41) * 2;
+      } else {
+        // Kritik duraklar (7 & 8): dramatik yakınlaşma — yaklaşırken kamera rokete sokulur (Durak 8 daha yakın)
+        const cv = frame.v!;
+        if (cv.stageIdx >= 6 && (cv.phase === 'approach' || cv.phase === 'decision')) {
+          tz = cv.stageIdx >= 7 ? 9.2 : 10.2;
+          fovT -= 2;
+        }
       }
     } else {
       // bekleme: kahraman çekimi
@@ -212,7 +220,19 @@ function CameraRig() {
     if (t < r.boostUntil && t >= r.boostUntil - 0.2) fovT = r.boostFov;
     // Durak 7–8 gerilimi: kalp atışı ritminde hafif kamera nabzı (FOV içeri çekilir)
     let pulse = 0;
-    if (frame.v && frame.v.phase === 'approach' && frame.v.stageIdx >= 6) pulse = heartbeatPulse(t, frame.v.stageIdx);
+    // + hedefe yaklaştıkça artan mikro titreşim (el kamerası hissi; birkaç piksel, hit-stop'ta donar)
+    let jx = 0;
+    let jy = 0;
+    if (frame.v && frame.v.phase === 'approach' && frame.v.stageIdx >= 6) {
+      pulse = heartbeatPulse(t, frame.v.stageIdx);
+      if (!sceneBus.demo && !frame.frozen) {
+        const st = sceneBus.runtime?.[frame.v.stageIdx];
+        const prox = st ? Math.min(1, frame.v.phaseT / st.speedMs) : 0;
+        const amp = (frame.v.stageIdx >= 7 ? 0.028 : 0.018) * (0.35 + 0.65 * prox * prox);
+        jx = (Math.sin(t * 47.3) * 0.6 + Math.sin(t * 83.1 + 1.7) * 0.4) * amp;
+        jy = (Math.sin(t * 53.9 + 0.6) * 0.6 + Math.sin(t * 71.7 + 2.9) * 0.4) * amp;
+      }
+    }
 
     const y = r.y.step(ty, dt);
     const ly = r.look.step(lookY, dt);
@@ -220,7 +240,7 @@ function CameraRig() {
     const x = r.x.step(tx, dt);
     const sv = shakeV.value(t);
     const sh = shakeH.value(t);
-    cam.position.set(x + sh, y - (playing && !victory ? 0.8 : 0.15) + sv, z);
+    cam.position.set(x + sh + jx, y - (playing && !victory ? 0.8 : 0.15) + sv + jy, z);
     cam.lookAt(victory ? 0 : x * 0.15 + sh * 0.5, ly + sv * 0.5, 0);
     const f = r.fov.step(fovT, dt) - pulse * 1.1;
     if (Math.abs(cam.fov - f) > 0.005) {

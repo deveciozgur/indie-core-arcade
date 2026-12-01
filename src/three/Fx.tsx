@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { sceneBus } from '../game/bus';
-import { frame, gateY } from './frame';
+import { frame, gateY, hitStopFor } from './frame';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -175,8 +175,17 @@ export function Fx() {
         burstConfetti(0, gateY(e.index), e.grade === 'perfect' ? 80 : e.grade === 'great' ? 50 : 30, 6);
         burstSparks(0, frame.rocketY - 0.8, e.grade === 'close' ? 25 : 40, 7);
         // MÜKEMMEL: ekstra altın kıvılcım patlaması (daha geniş, daha hızlı)
-        if (e.grade === 'perfect') burstSparks(0, gateY(e.index), 90, 12);
-        frame.rollAt = frame.time + 0.035; // tonoz hit-stop bitince başlar
+        if (e.grade === 'perfect') {
+          burstSparks(0, gateY(e.index), 90, 12);
+          // PERFECT itiş patlaması: nozülden uzun, hızlı plazma jeti + şok halkaları (hit-stop bitince fışkırır)
+          const nz = frame.nozzle;
+          for (let k = 0; k < 70; k++) {
+            const core = k % 3 === 0;
+            P.fire.spawn(nz.x + rand(-0.08, 0.08), nz.y - rand(0, 0.1), nz.z + rand(-0.08, 0.08), rand(-1.2, 1.2), -rand(9, 16), rand(-1.2, 1.2), rand(0.25, 0.55), core ? rand(0.12, 0.18) : rand(0.2, 0.34));
+          }
+          for (let k = 0; k < 3; k++) P.ring.spawn(nz.x, nz.y - 0.2 - k * 0.25, nz.z, 0, -rand(6, 9), 0, 0.5, 0.2 + k * 0.05);
+        }
+        frame.rollAt = frame.time + hitStopFor(e.grade); // tonoz hit-stop bitince başlar
         frame.warp = 1;
       }
       if (e.type === 'fail') {

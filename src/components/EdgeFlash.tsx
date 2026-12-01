@@ -6,6 +6,8 @@ interface Flash {
   id: number;
   color: string;
   dur: number;
+  /** PERFECT: neon camgöbeği + pembe çift çerçeve ve hafif ekran parlaması */
+  neon?: boolean;
 }
 
 let fid = 0;
@@ -19,7 +21,7 @@ export function EdgeFlash() {
   useEffect(
     () =>
       sceneBus.on((e) => {
-        if (e.type === 'hit') setFlash({ id: ++fid, color: e.grade === 'perfect' ? '#ffd32a' : e.grade === 'great' ? '#2ed573' : '#ffa502', dur: 0.12 });
+        if (e.type === 'hit') setFlash(e.grade === 'perfect' ? { id: ++fid, color: '#00f0ff', dur: 0.22, neon: true } : { id: ++fid, color: e.grade === 'great' ? '#2ed573' : '#ffa502', dur: 0.12 });
         if (e.type === 'fail') setFlash({ id: ++fid, color: '#ff4757', dur: 0.32 });
         if (e.type === 'summit') setFlash({ id: ++fid, color: '#ffd32a', dur: 0.5 });
       }),
@@ -35,7 +37,11 @@ export function EdgeFlash() {
           animate={{ opacity: [0, 1, 0] }}
           transition={{ duration: flash.dur, times: [0, 0.2, 1], ease: 'easeOut' }}
           onAnimationComplete={() => setFlash((f) => (f && f.id === flash.id ? null : f))}
-          style={{ boxShadow: `inset 0 0 0 6px ${flash.color}, inset 0 0 60px 10px ${flash.color}aa` }}
+          style={
+            flash.neon
+              ? { boxShadow: 'inset 0 0 0 7px #00f0ff, inset 0 0 0 13px #ff2bd6aa, inset 0 0 120px 24px #00f0ffaa', background: 'radial-gradient(circle at 50% 40%, rgba(160,250,255,.22), rgba(255,43,214,.08) 45%, transparent 70%)' }
+              : { boxShadow: `inset 0 0 0 6px ${flash.color}, inset 0 0 60px 10px ${flash.color}aa` }
+          }
         />
       )}
     </AnimatePresence>

@@ -411,6 +411,8 @@ export class GameEngine {
     telemetry.altitude = Math.max(0, Math.min(1, -this.rocketY / (GAP * this.stages.length)));
     // ses: itki + irtifa ile açılan motor filtresi; yaklaşırken radar kilit tıkırtısı (yalnızca ses, zamanlamaya etkisi yok)
     const proximity = this.phase === 'approach' && st ? t / st.speedMs : 0;
-    this.a.engineIntensity(thrust, telemetry.altitude, proximity);
+    // kritik duraklar (7 & 8): yükselen gerilim tonu (riser) — yalnızca yaklaşırken
+    const critical = this.phase === 'approach' && this.stageIdx >= 6 ? (this.stageIdx >= 7 ? 1 : 0.75) : 0;
+    this.a.engineIntensity(thrust, telemetry.altitude, proximity, critical);
   }
 }

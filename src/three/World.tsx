@@ -183,14 +183,22 @@ function Stars() {
     m.color.setRGB(2.4, 2.1, 1.3);
     return m;
   }, []);
+  const glow = useRef(0.35);
   useFrame(() => {
     const m = ref.current!;
     const t = frame.time;
+    // derin uzayda yıldızlar parlar: alçakta soluk, Durak 6'dan sonra tam parlaklık
+    const alt = telemetry.active ? telemetry.altitude : 0;
+    const target = 0.35 + 0.65 * Math.max(0, Math.min(1, (alt - 0.5) / 0.3));
+    glow.current += (target - glow.current) * Math.min(1, frame.dt * 2);
+    const k = glow.current;
+    if (Math.abs(mat.color.r - 2.4 * k) > 0.002) mat.color.setRGB(2.4 * k, 2.1 * k, 1.3 * k);
     for (let i = 0; i < stars.length; i++) {
       const s = stars[i];
       dummy.position.set(s.x, s.y, s.z);
       dummy.rotation.set(t * 0.6 + s.ph, t * 0.4 + s.ph, 0);
-      dummy.scale.setScalar(s.s * (0.7 + 0.3 * Math.sin(t * 3 + s.ph)));
+      // parıldama: derin uzayda biraz daha büyük ve canlı
+      dummy.scale.setScalar(s.s * (0.75 + 0.25 * k) * (0.7 + 0.3 * Math.sin(t * 3 + s.ph)));
       dummy.updateMatrix();
       m.setMatrixAt(i, dummy.matrix);
     }

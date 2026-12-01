@@ -38,6 +38,13 @@ class AudioEngine {
     drone2: OscillatorNode;
     droneF: BiquadFilterNode;
     droneGain: GainNode;
+    /** Durak 7–8 "riser": hedefe yaklaştıkça perdesi tırmanan gerilim tonu + hava süpürmesi */
+    riser: OscillatorNode;
+    riser2: OscillatorNode;
+    riserF: BiquadFilterNode;
+    riserGain: GainNode;
+    riserAir: BiquadFilterNode;
+    riserAirGain: GainNode;
   } | null = null;
   private volume = 0.8;
   private muted = false;
@@ -360,20 +367,47 @@ class AudioEngine {
     drone.connect(droneF);
     drone2.connect(droneF);
     droneF.connect(droneGain).connect(this.engineBus!);
+    // kritik durak riser'ı: oktav aralıklı iki testere (dar bant) + yükselen bant geçirgen hava (motor gürültüsünden beslenir)
+    const riser = ctx.createOscillator();
+    riser.type = 'sawtooth';
+    riser.frequency.value = 220;
+    const riser2 = ctx.createOscillator();
+    riser2.type = 'sawtooth';
+    riser2.frequency.value = 441;
+    const riserF = ctx.createBiquadFilter();
+    riserF.type = 'bandpass';
+    riserF.frequency.value = 700;
+    riserF.Q.value = 4;
+    const riserGain = ctx.createGain();
+    riserGain.gain.value = 0.0001;
+    riser.connect(riserF);
+    riser2.connect(riserF);
+    riserF.connect(riserGain).connect(this.engineBus!);
+    const riserAir = ctx.createBiquadFilter();
+    riserAir.type = 'bandpass';
+    riserAir.frequency.value = 900;
+    riserAir.Q.value = 3;
+    const riserAirGain = ctx.createGain();
+    riserAirGain.gain.value = 0.0001;
+    noise.connect(riserAir).connect(riserAirGain).connect(this.engineBus!);
     noise.start();
     osc.start();
     osc2.start();
     drone.start();
     drone2.start();
-    this.engine = { noise, lp, gain, osc, osc2, oscGain, hiss, hissGain, drone, drone2, droneF, droneGain };
+    riser.start();
+    riser2.start();
+    this.engine = { noise, lp, gain, osc, osc2, oscGain, hiss, hissGain, drone, drone2, droneF, droneGain, riser, riser2, riserF, riserGain, riserAir, riserAirGain };
     this.nextLockTick = 0;
   }
 
   /**
-   * Her karede: thrust 0..1.2, altitude 0..1, proximity 0..1 (sonraki kapıya zaman oranı).
-   * Low-pass kesim frekansı hız + irtifa ile açılır; yaklaşırken radar kilit tıkırtısı hızlanır.
+   * Her karede: thrust 0..1.2, altitude 0..1, proximity 0..1 (sonraki kapıya zaman oranı),
+   * critical 0..1 (Durak 7: 0.75 · Durak 8: 1 — yalnızca yaklaşırken; diğer anlarda 0).
+   * Low-pass kesim frekansı hız + irtifa ile açılır; yaklaşırken radar kilit tıkırtısı hızlanır;
+   * kritik duraklarda riser perdesi ~1,5 oktav tırmanır, vuruş / yanma anında keskin biçimde kesilir.
    */
-  engineIntensity(thrust: number, altitude = 0, proximity = 0) {
+  engineIntensity(thrust: number, altitude = 0, proximity = 0, critical = 0) {
     if (!this.ctx) return;
     const t = this.t;
     const e = this.engine;
@@ -392,6 +426,16 @@ class AudioEngine {
       e.droneF.frequency.setTargetAtTime(420 + tension * 900, t, 0.12);
       e.drone.frequency.setTargetAtTime(110 * (1 + tension * 0.06), t, 0.2);
       e.drone2.frequency.setTargetAtTime(164.8 * (1 + tension * 0.06), t, 0.2);
+      // riser: kritik durakta yaklaşma ilerledikçe perde ve parlaklık tırmanır; kritik değilse hızla susar
+      const p = Math.max(0, Math.min(1, proximity));
+      const rise = critical > 0 ? critical : 0;
+      const pitch = 196 * Math.pow(2, p * 1.5);
+      e.riser.frequency.setTargetAtTime(pitch, t, 0.06);
+      e.riser2.frequency.setTargetAtTime(pitch * 2.004, t, 0.06);
+      e.riserF.frequency.setTargetAtTime(600 + p * 3400, t, 0.06);
+      e.riserGain.gain.setTargetAtTime(0.0001 + rise * (0.012 + 0.05 * p * p), t, rise > 0 ? 0.08 : 0.025);
+      e.riserAir.frequency.setTargetAtTime(700 + p * 5200, t, 0.06);
+      e.riserAirGain.gain.setTargetAtTime(0.0001 + rise * 0.09 * p * p, t, rise > 0 ? 0.08 : 0.025);
     }
     // radar kilitleme tıkırtısı
     if (proximity > 0.35 && proximity < 1.05) {
@@ -422,13 +466,17 @@ class AudioEngine {
     e.oscGain.gain.setTargetAtTime(0.0001, t, 0.12);
     e.hissGain.gain.setTargetAtTime(0.0001, t, 0.05);
     e.droneGain.gain.setTargetAtTime(0.0001, t, 0.06);
+    e.riserGain.gain.setTargetAtTime(0.0001, t, 0.03);
+    e.riserAirGain.gain.setTargetAtTime(0.0001, t, 0.03);
     e.drone.stop(t + 1);
     e.drone2.stop(t + 1);
+    e.riser.stop(t + 1);
+    e.riser2.stop(t + 1);
     e.noise.stop(t + 1);
     e.osc.stop(t + 1);
     e.osc2.stop(t + 1);
     e.noise.onended = () => {
-      for (const n of [e.noise, e.lp, e.gain, e.osc, e.osc2, e.oscGain, e.hiss, e.hissGain, e.drone, e.drone2, e.droneF, e.droneGain]) n.disconnect();
+      for (const n of [e.noise, e.lp, e.gain, e.osc, e.osc2, e.oscGain, e.hiss, e.hissGain, e.drone, e.drone2, e.droneF, e.droneGain, e.riser, e.riser2, e.riserF, e.riserGain, e.riserAir, e.riserAirGain]) n.disconnect();
     };
     this.engine = null;
   }
