@@ -32,6 +32,17 @@ class AudioEngine {
     osc: OscillatorNode;
     osc2: OscillatorNode;
     oscGain: GainNode;
+    oscLp: BiquadFilterNode;
+    /** atmosfer rüzgarı (bandpass pembe gürültü) */
+    windF: BiquadFilterNode;
+    windGain: GainNode;
+    /** derin uzay uğultusu (55 Hz + beşli, LFO'lu) */
+    space: OscillatorNode;
+    space2: OscillatorNode;
+    spaceF: BiquadFilterNode;
+    spaceGain: GainNode;
+    spaceLfo: OscillatorNode;
+    spaceLfoGain: GainNode;
     hiss: BiquadFilterNode;
     hissGain: GainNode;
     drone: OscillatorNode;
@@ -278,6 +289,13 @@ class AudioEngine {
     this.voice({ f: freq * 4.2, type: 'sine', dur: 0.18, vol: vol * 0.12, at });
   }
 
+  /** Kristal nota: saf sinüs + hafif triangle oktav harmoniği, hızlı atak, kısa sönüm, mikro yankı */
+  private crystal(freq: number, vol: number, at = 0, dur = 0.8) {
+    this.voice({ f: freq, type: 'sine', dur, vol, at, attack: 0.002, echo: 0.3 });
+    this.voice({ f: freq * 2, type: 'triangle', dur: dur * 0.45, vol: vol * 0.25, at, attack: 0.002, echo: 0.15 });
+    this.voice({ f: freq * 4.01, type: 'sine', dur: dur * 0.2, vol: vol * 0.1, at });
+  }
+
   // ------------------------------------------------------------------ UI
   uiBlip() {
     this.voice({ f: 880, type: 'square', dur: 0.06, vol: 0.08, lp: 3000 });
@@ -304,8 +322,12 @@ class AudioEngine {
     }
   }
 
-  /** Kalkış kükremesi: pembe gürültü patlaması + derin bas düşüşü */
+  /** Kalkış: ateşleme darbesi (120 ms, 160→42 Hz perde düşüşü + filtreli beyaz gürültü) + kükreme + derin bas düşüşü */
   launch() {
+    // ateşleme darbesi (ignition punch): fiziksel itiş hissi
+    this.voice({ f: 160, f2: 42, type: 'sine', dur: 0.12, vol: 0.7, attack: 0.002 });
+    this.voice({ f: 160, f2: 42, type: 'triangle', dur: 0.12, vol: 0.3, attack: 0.002 });
+    this.noise({ dur: 0.12, vol: 0.5, type: 'lowpass', f: 2200, f2: 300, attack: 0.002 });
     this.noise({ dur: 1.6, vol: 0.7, pink: true, type: 'lowpass', f: 300, f2: 4200, attack: 0.02 });
     this.noise({ dur: 0.9, vol: 0.35, pink: true, type: 'bandpass', f: 900, f2: 180, q: 0.9 });
     this.voice({ f: 120, f2: 32, type: 'sine', dur: 1.3, vol: 0.65 }); // sub-bass drop
@@ -328,17 +350,47 @@ class AudioEngine {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.exponentialRampToValueAtTime(0.5, t + 0.35);
+    // sub-bass gövde titreşimi (45–85 Hz): triangle + hafif detune edilmiş testere → lowpass; hızlandıkça perde ve kesim yükselir
     const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.value = 42;
+    osc.type = 'triangle';
+    osc.frequency.value = 45;
     const osc2 = ctx.createOscillator();
     osc2.type = 'sawtooth';
-    osc2.frequency.value = 42.7; // hafif detune → dolgun uğultu
+    osc2.frequency.value = 45.6; // hafif detune → dolgun, dalgalanan uğultu
     const oscGain = ctx.createGain();
-    oscGain.gain.value = 0.05;
+    oscGain.gain.value = 0.06;
     const oscLp = ctx.createBiquadFilter();
     oscLp.type = 'lowpass';
-    oscLp.frequency.value = 400;
+    oscLp.frequency.value = 180;
+    oscLp.Q.value = 0.9;
+    // atmosfer rüzgarı: aynı pembe gürültüden bandpass; alt duraklarda yoğun, irtifa arttıkça söner
+    const windF = ctx.createBiquadFilter();
+    windF.type = 'bandpass';
+    windF.frequency.value = 450;
+    windF.Q.value = 0.8;
+    const windGain = ctx.createGain();
+    windGain.gain.value = 0.0001;
+    noise.connect(windF).connect(windGain).connect(this.engineBus!);
+    // derin uzay uğultusu: 55 Hz + beşlisi (82.4 Hz), yumuşak lowpass, çok yavaş nefes alan LFO; Durak 6–8'de belirir
+    const space = ctx.createOscillator();
+    space.type = 'sine';
+    space.frequency.value = 55;
+    const space2 = ctx.createOscillator();
+    space2.type = 'sine';
+    space2.frequency.value = 82.4;
+    const spaceF = ctx.createBiquadFilter();
+    spaceF.type = 'lowpass';
+    spaceF.frequency.value = 320;
+    const spaceGain = ctx.createGain();
+    spaceGain.gain.value = 0.0001;
+    const spaceLfo = ctx.createOscillator();
+    spaceLfo.frequency.value = 0.13;
+    const spaceLfoGain = ctx.createGain();
+    spaceLfoGain.gain.value = 0;
+    space.connect(spaceF);
+    space2.connect(spaceF);
+    spaceF.connect(spaceGain).connect(this.engineBus!);
+    spaceLfo.connect(spaceLfoGain).connect(spaceGain.gain);
     // plazma tıslaması (üst bant)
     const hiss = ctx.createBiquadFilter();
     hiss.type = 'bandpass';
@@ -397,7 +449,10 @@ class AudioEngine {
     drone2.start();
     riser.start();
     riser2.start();
-    this.engine = { noise, lp, gain, osc, osc2, oscGain, hiss, hissGain, drone, drone2, droneF, droneGain, riser, riser2, riserF, riserGain, riserAir, riserAirGain };
+    space.start();
+    space2.start();
+    spaceLfo.start();
+    this.engine = { noise, lp, gain, osc, osc2, oscGain, oscLp, hiss, hissGain, drone, drone2, droneF, droneGain, riser, riser2, riserF, riserGain, riserAir, riserAirGain, windF, windGain, space, space2, spaceF, spaceGain, spaceLfo, spaceLfoGain };
     this.nextLockTick = 0;
   }
 
@@ -415,9 +470,21 @@ class AudioEngine {
       const th = Math.min(1.2, thrust);
       e.lp.frequency.setTargetAtTime(220 + th * 900 + altitude * 1800, t, 0.08);
       e.gain.gain.setTargetAtTime(0.18 + th * 0.32, t, 0.08);
-      e.osc.frequency.setTargetAtTime(38 + th * 30 + altitude * 25, t, 0.1);
-      e.osc2.frequency.setTargetAtTime(38.7 + th * 30 + altitude * 25, t, 0.1);
-      e.oscGain.gain.setTargetAtTime(0.035 + th * 0.04, t, 0.1);
+      // sub-bass gövde: 45 → 85 Hz; kesim frekansı hızla açılır (tok gövde → parlak kükreme)
+      const sub = 45 + Math.min(40, th * 28 + altitude * 12);
+      e.osc.frequency.setTargetAtTime(sub, t, 0.1);
+      e.osc2.frequency.setTargetAtTime(sub * 1.013, t, 0.1);
+      e.oscLp.frequency.setTargetAtTime(140 + th * 380 + altitude * 140, t, 0.1);
+      e.oscGain.gain.setTargetAtTime(0.045 + th * 0.06, t, 0.1);
+      // atmosfer rüzgarı: hız arttıkça yükselir, irtifa arttıkça (stratosfer → uzay) söner
+      const air = 1 - Math.max(0, Math.min(1, (altitude - 0.42) / 0.38));
+      e.windF.frequency.setTargetAtTime(380 + th * 650 + altitude * 300, t, 0.15);
+      e.windGain.gain.setTargetAtTime(0.0001 + (0.025 + th * 0.09) * air * air, t, 0.2);
+      // derin uzay uğultusu: rüzgar sönerken belirir (Durak 6–8), yavaş nefes alır
+      const deep = Math.max(0, Math.min(1, (altitude - 0.58) / 0.32));
+      e.spaceGain.gain.setTargetAtTime(0.0001 + deep * 0.055, t, 0.4);
+      e.spaceLfoGain.gain.setTargetAtTime(deep * 0.015, t, 0.4);
+      e.spaceF.frequency.setTargetAtTime(260 + deep * 160, t, 0.4);
       e.hissGain.gain.setTargetAtTime(0.0001 + th * 0.05 * (0.4 + altitude), t, 0.1);
       // gerilim: Durak 4'ten (irtifa ≈ 0.375) itibaren, hedefe yaklaşırken artar; filtre daralır, perde hafif yükselir
       const tension = Math.max(0, Math.min(1, (altitude - 0.3) / 0.55)) * (0.35 + 0.65 * Math.min(1, proximity));
@@ -468,15 +535,15 @@ class AudioEngine {
     e.droneGain.gain.setTargetAtTime(0.0001, t, 0.06);
     e.riserGain.gain.setTargetAtTime(0.0001, t, 0.03);
     e.riserAirGain.gain.setTargetAtTime(0.0001, t, 0.03);
-    e.drone.stop(t + 1);
-    e.drone2.stop(t + 1);
-    e.riser.stop(t + 1);
-    e.riser2.stop(t + 1);
-    e.noise.stop(t + 1);
-    e.osc.stop(t + 1);
-    e.osc2.stop(t + 1);
+    e.windGain.gain.setTargetAtTime(0.0001, t, 0.12);
+    // uzay uğultusu yavaşça söner (LFO modülasyonu da kesilir)
+    e.spaceLfoGain.gain.setTargetAtTime(0, t, 0.05);
+    e.spaceGain.gain.setTargetAtTime(0.0001, t, 0.25);
+    const end = t + 1.4;
+    for (const o of [e.drone, e.drone2, e.riser, e.riser2, e.noise, e.osc, e.osc2, e.space, e.space2, e.spaceLfo]) o.stop(end);
+    // çalma bitince tüm motor düğümleri grafikten ayrılır (saatlerce çalışmada birikme yok)
     e.noise.onended = () => {
-      for (const n of [e.noise, e.lp, e.gain, e.osc, e.osc2, e.oscGain, e.hiss, e.hissGain, e.drone, e.drone2, e.droneF, e.droneGain, e.riser, e.riser2, e.riserF, e.riserGain, e.riserAir, e.riserAirGain]) n.disconnect();
+      for (const n of [e.noise, e.lp, e.gain, e.osc, e.osc2, e.oscGain, e.oscLp, e.hiss, e.hissGain, e.drone, e.drone2, e.droneF, e.droneGain, e.riser, e.riser2, e.riserF, e.riserGain, e.riserAir, e.riserAirGain, e.windF, e.windGain, e.space, e.space2, e.spaceF, e.spaceGain, e.spaceLfo, e.spaceLfoGain]) n.disconnect();
     };
     this.engine = null;
   }
@@ -494,14 +561,21 @@ class AudioEngine {
       SUMMIT_CHORD.forEach((n, i) => this.chime(NOTE(n), 0.16, i * 0.025, 1.6));
     } else {
       const f = NOTE(HIT_SCALE[stageIdx]);
-      this.chime(f, 0.26);
-      // power-up süpürmesi: oktav yukarı arpej
-      this.voice({ f: f * 1.5, type: 'square', dur: 0.12, vol: 0.06, at: 0.05, lp: 4000 });
-      this.voice({ f: f * 2, type: 'square', dur: 0.16, vol: 0.06, at: 0.1, lp: 4500, echo: 0.2 });
+      // yükselen onay tonu: her durak pentatonik skalada bir üst nota ve her durakta biraz daha parlak
+      // (filtre açılır, üst kısmi ton güçlenir) → Durak 1'den 7'ye gerilim tırmanır
+      const bright = stageIdx / (HIT_SCALE.length - 1); // 0..1
+      this.chime(f, 0.24 + bright * 0.04);
+      this.voice({ f: f * 1.5, type: 'square', dur: 0.12, vol: 0.05 + bright * 0.02, at: 0.05, lp: 3200 + bright * 3000 });
+      this.voice({ f: f * 2, type: 'square', dur: 0.16, vol: 0.05 + bright * 0.025, at: 0.1, lp: 3600 + bright * 3600, echo: 0.2 });
+      if (stageIdx >= 3) this.voice({ f: f * 4, type: 'sine', dur: 0.22, vol: 0.02 + bright * 0.03, at: 0.12, echo: 0.25 }); // üst parıltı
     }
     if (perfect) {
-      this.chime(NOTE((top ? 96 : HIT_SCALE[stageIdx] + 24)), 0.08, 0.12, 0.8); // mükemmel parıltısı
-      this.noise({ dur: 0.25, vol: 0.12, type: 'highpass', f: 7000, at: 0.02 });
+      // "PERFECT!" kristal çınlaması: temel nota + beşlisi + oktavı — kısa sönümlü, parlak, mikro yankılı
+      const r = top ? NOTE(84) : NOTE(HIT_SCALE[stageIdx] + 12);
+      this.crystal(r, 0.1, 0.06, 0.9);
+      this.crystal(r * 1.5, 0.08, 0.1, 0.8);
+      this.crystal(r * 2, 0.075, 0.14, 0.75);
+      this.noise({ dur: 0.22, vol: 0.09, type: 'highpass', f: 7500, at: 0.02 });
     }
     this.noise({ dur: 0.35, vol: 0.18, type: 'bandpass', f: 600, f2: 3200, q: 0.8 }); // whoosh
   }
@@ -518,15 +592,18 @@ class AudioEngine {
   }
 
   // ------------------------------------------------------------------ ödül
-  /** big=false: 3 notalı neşeli kutlama · big=true: PS5 zirvesi — polifonik synth fanfarı + havai fişek */
+  /**
+   * big=false: standart ödül — 5 notalı berrak kristal arpej (sine + triangle harmonik, mikro yankı) + yumuşak bas
+   * big=true: büyük ödül / şampiyon / zirve — akor katmanları, yükselen synth fanfarı, kristal ışıltı (shimmer) + havai fişek.
+   * Tepe seviyeleri ana kompresör + tuğla duvar limiter'dan geçer (distorsiyon / clipping yok).
+   */
   fanfare(big = false) {
     if (!this.ok) return;
     if (!big) {
-      [72, 76, 79].forEach((n, i) => {
-        this.voice({ f: NOTE(n), type: 'square', dur: i === 2 ? 0.55 : 0.16, vol: 0.1, at: i * 0.12, lp: 3500 });
-        this.chime(NOTE(n), 0.1, i * 0.12, i === 2 ? 1.2 : 0.5);
-      });
-      this.voice({ f: NOTE(48), type: 'triangle', dur: 0.6, vol: 0.18, at: 0.24 });
+      // C6 E6 G6 C7 E7 — her nota 85 ms arayla, son nota uzun
+      [84, 88, 91, 96, 100].forEach((n, i) => this.crystal(NOTE(n), i === 4 ? 0.085 : 0.075, i * 0.085, i === 4 ? 1.4 : 0.7));
+      this.voice({ f: NOTE(48), type: 'triangle', dur: 0.7, vol: 0.16, at: 0.1 });
+      this.voice({ f: NOTE(60), type: 'sine', dur: 0.9, vol: 0.06, at: 0.34, echo: 0.2 });
       return;
     }
     // akor ilerleyişi C – F – G – C (bakır benzeri detune saw + açılan filtre)
@@ -546,8 +623,12 @@ class AudioEngine {
       this.voice({ f: NOTE(ch[0] - 24), type: 'triangle', dur: dur + 0.1, vol: 0.22, at });
       this.noise({ dur: 0.12, vol: 0.2, type: 'lowpass', f: 400, at }); // davul vuruşu
     });
+    // yükselen synth fanfarı (akorların üstünde, C5 → C6 → G6)
+    [72, 76, 79, 84, 88, 91].forEach((n, i) => this.voice({ f: NOTE(n), type: 'sawtooth', dur: i === 5 ? 0.9 : 0.2, vol: 0.035, at: 0.84 + i * 0.07, attack: 0.01, lp: 2400, lpTo: 6000, detune: 4 }));
     // tepe melodisi
     [79, 84, 88, 91, 96].forEach((n, i) => this.chime(NOTE(n), 0.11, 1.26 + i * 0.09, 1.4));
+    // kristal ışıltı (shimmer): yüksek kristal küme, çok kısık, yankılı — kutlamanın üstünde parlak "pırıltı"
+    for (let k = 0; k < 10; k++) this.crystal(NOTE([96, 100, 103, 108][k % 4]), 0.03, 1.7 + k * 0.11 + Math.random() * 0.04, 0.6);
     // havai fişekler: ıslık + patlama + konfeti çatırtısı
     for (let k = 0; k < 6; k++) {
       const at = 1.0 + k * 0.38 + Math.random() * 0.15;

@@ -113,11 +113,13 @@ chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 `src/lib/audio.ts`: every sound is synthesized with the Web Audio API (oscillators, BiquadFilter, white/pink noise). Output chain: glue compressor → limiter (−3 dB) → mute → master volume.
 
 - Attract mode: a sub-bass that breathes every 4 s + a crystal sonar ping (can be turned on/off in Admin)
-- Countdown pulses at 220/330/440 Hz; FIRE: a pink-noise roar + a sub-bass drop
-- Engine: a low-pass filter that opens with thrust and altitude; a radar lock ticking that speeds up near the target
-- Hit: a pentatonic climb per stage C4 D4 E4 G4 A4 C5 D5, a C6 chord at the summit
+- Countdown pulses at 220/330/440 Hz; FIRE: a 120 ms ignition punch (160 → 42 Hz pitch drop + a filtered white-noise hit), then a pink-noise roar + a sub-bass drop
+- Engine body: a 45–85 Hz sub-bass rumble (triangle + slightly detuned sawtooth through a low-pass) whose pitch and cutoff rise with speed; a pink-noise body whose low-pass opens with thrust and altitude; a radar lock ticking that speeds up near the target
+- Atmosphere: a band-pass wind layer that is dense on the low stages and fades out through the stratosphere, handing over to a deep-space drone (55 Hz + its fifth, slowly breathing LFO) on stages 6–8; tension pad from stage 4, heartbeat from stage 6, a rising riser on stages 7–8
+- Hit: a pentatonic climb per stage C4 D4 E4 G4 A4 C5 D5 that gets brighter every stage (filters open, an upper sparkle from stage 4), a C6 chord at the summit; PERFECT adds a short crystal chime on the root, its fifth and its octave
 - Burn: a power cut (pitch drop) + an air "puff" when the parachute opens
-- Prize: a 3-note celebration; PS5 summit: a polyphonic synth fanfare + firework crackles
+- Prize: a clear 5-note crystal arpeggio (sine + soft triangle harmonic, micro echo); big prize / champion / summit: layered chords, a rising synth fanfare, a crystal shimmer and firework crackles
+- Safety: the demo flight is fully silent (the autopilot engine gets a no-op audio object); the engine voices ramp down and disconnect when it stops; ESC pause and the "Ses" switch both gate everything through the one mute gain. An offline render check of everything at once peaks at −2.8 dBFS with no clipped samples.
 - Admin → Genel & Kurallar → Ses: master volume 0–100%, attract sound on/off, test buttons
 
 ## Game Feel & Juice
