@@ -120,6 +120,14 @@ chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 - **Tempo:** stages 4–6 add a focus vignette + a tightening tension sound · stages 7–8 add a heartbeat camera pulse + golden bloom flares.
 - **Interface:** a screen-edge energy pulse (120 ms), a growing combo badge on the right (x2 … x8 ZİRVE! / summit!), springy screen transitions.
 
+## Daily Leaderboard: "Günün Pilotları" (pilots of the day)
+
+A light competition layer on top of the game. It **never** changes prizes, stock, win rates or timing (`src/lib/leaderboard.ts`).
+- **Flight score (Uçuş Skoru):** each passed stage gives `(100 + 150 × accuracy) × stage number × combo multiplier`, where accuracy = 1 − |deviation| / visible tolerance (closer to the line center = more points) and the combo multiplier = 1 + 0.1 × (combo − 1). Reaching the summit adds +1000. The maximum is about 14,200. The live score shows in the left "Canlı Uçuş" card, the points of each hit appear under the hit text, and the score is shown on the result card, stored in the play log (`score`) and exported in the CSV (`puan`).
+- **Arcade name entry:** if the score makes today's top 5, a name screen opens before the result card (the prize and stock are already saved). Type up to 5 letters/digits (Turkish letters allowed), Backspace deletes, ENTER saves; or ←→ to pick a box and ↑↓ to change the letter, or the on-screen ▲▼ buttons and KAYDET. SPACE is ignored. After 10 s without input it saves what was typed, or **PILOT** if empty.
+- **Top 5 card:** "TOP 5 — GÜNÜN PİLOTLARI" on the attract screen and during the demo flight, to the right of the rocket.
+- **New day:** the table switches to the new day by itself at midnight. Admin → İstatistik & Log → **Liderlik Tablosunu Sıfırla (Yeni Gün)** (reset the leaderboard, new day) clears it by hand. Stored in localStorage (`ic-launchpad-leaderboard-v1`, on the desktop app under `%APPDATA%\Indie Core Launchpad`) and included in full backups.
+
 ## Game Economy & Balance (Admin → Ekonomi & Denge)
 
 - **Preset scenarios:** Mode 1 Controlled · Mode 2 Balanced (recommended, the default for new installs) · Mode 3 Happy Hour. They change only speed / tolerance / win rate / the big-prize lock; stock, prize names and limits are kept.

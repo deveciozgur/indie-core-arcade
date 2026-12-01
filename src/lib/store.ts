@@ -1,4 +1,5 @@
 import { BRANDING_VERSION, DEFAULT_SETTINGS, STAGE_COUNT } from './defaults';
+import { exportLeaderboard, importLeaderboard } from './leaderboard';
 import type { PlayLog, Settings, StageConfig } from './types';
 
 const SETTINGS_KEY = 'ic-launchpad-settings-v1';
@@ -177,6 +178,8 @@ export interface FullBackup {
   logs: PlayLog[];
   credits: number;
   muted: boolean;
+  /** Günün Pilotları tablosu (eski yedeklerde yok) */
+  leaderboard?: unknown;
 }
 
 /** Tüm ayarlar (PIN dahil), stoklar, loglar, hak sayısı → JSON dosyası */
@@ -189,6 +192,7 @@ export function downloadFullBackup() {
     logs: loadLogs(),
     credits: Number(localStorage.getItem(CREDITS_KEY)) || 0,
     muted: localStorage.getItem(MUTED_KEY) === '1',
+    leaderboard: exportLeaderboard(),
   };
   download(`launchpad-YEDEK-${stamp()}.json`, JSON.stringify(data), 'application/json');
 }
@@ -217,6 +221,7 @@ export function restoreFullBackup(b: FullBackup) {
   safeSet(LOGS_KEY, JSON.stringify(b.logs.slice(-MAX_LOGS)));
   localStorage.setItem(CREDITS_KEY, String(Math.max(0, Number(b.credits) || 0)));
   localStorage.setItem(MUTED_KEY, b.muted ? '1' : '0');
+  if (b.leaderboard) importLeaderboard(b.leaderboard);
 }
 
 export function clearLogs() {
@@ -297,13 +302,13 @@ export function exportJSON(logs: PlayLog[], settings: Settings) {
 }
 
 export function exportCSV(logs: PlayLog[]) {
-  const head = ['id', 'tarih', 'oyuncu', 'stamp', 'gecilen_durak', 'yandigi_durak', 'odulu_aldi', 'zirve', 'odul_durak', 'odul', 'mod', 'turbo', 'yedek_odul'];
+  const head = ['id', 'tarih', 'oyuncu', 'stamp', 'gecilen_durak', 'yandigi_durak', 'odulu_aldi', 'zirve', 'odul_durak', 'odul', 'mod', 'turbo', 'yedek_odul', 'puan'];
   const esc = (v: unknown) => {
     const s = v === null || v === undefined ? '' : String(v);
     return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const rows = logs.map((l) =>
-    [l.id, new Date(l.ts).toLocaleString('tr-TR'), l.player, l.stamps, l.passed, l.failedAt ?? '', l.cashedOut ? 'evet' : 'hayir', l.summit ? 'evet' : 'hayir', l.prizeStage ?? '', l.prizeName ?? '', l.mode === 'safe' ? 'A-Guvenli' : 'B-Risk', l.turbo ? 'evet' : 'hayir', l.backup ? 'evet' : 'hayir']
+    [l.id, new Date(l.ts).toLocaleString('tr-TR'), l.player, l.stamps, l.passed, l.failedAt ?? '', l.cashedOut ? 'evet' : 'hayir', l.summit ? 'evet' : 'hayir', l.prizeStage ?? '', l.prizeName ?? '', l.mode === 'safe' ? 'A-Guvenli' : 'B-Risk', l.turbo ? 'evet' : 'hayir', l.backup ? 'evet' : 'hayir', l.score ?? '']
       .map(esc)
       .join(','),
   );

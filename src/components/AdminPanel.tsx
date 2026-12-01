@@ -1,4 +1,5 @@
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { resetLeaderboard, subscribeLeaderboard, todayTop, type LeaderEntry } from '../lib/leaderboard';
 import { audio } from '../lib/audio';
 import { DEFAULT_STAGES } from '../lib/defaults';
 import { clearLogs, downloadFullBackup, exportCSV, exportJSON, getStorageError, isPrizeAvailable, parseFullBackup, restoreFullBackup, storageUsage, subscribeStorage, winsSince } from '../lib/store';
@@ -388,6 +389,7 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
                   ))}
                 </div>
               </div>
+              <LeaderboardAdmin />
               <div className="rounded-xl border border-white/10 bg-white/5 p-5">
                 <div className="flex items-center gap-3 mb-4">
                   <div className="font-bold text-[18px]">Son Oyunlar</div>
@@ -500,6 +502,44 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
         </div>
       </div>
       {calib && <LatencyCalibration current={settings.inputOffsetMs} onSave={(v) => set('inputOffsetMs', v)} onClose={() => setCalib(false)} />}
+    </div>
+  );
+}
+
+/** Günün Pilotları: bugünkü ilk 5 + "Yeni Gün" sıfırlama (oyun logları, stok ve ödüller etkilenmez) */
+function LeaderboardAdmin() {
+  const [rows, setRows] = useState<LeaderEntry[]>(todayTop);
+  useEffect(() => subscribeLeaderboard(() => setRows(todayTop())), []);
+  return (
+    <div className="rounded-xl border border-neon-gold/40 bg-neon-gold/5 p-5">
+      <div className="mb-3 flex items-center gap-3">
+        <div className="font-bold text-[18px]">🏆 Günün Pilotları (Liderlik Tablosu)</div>
+        <div className="text-[14px] text-white/45">Gece yarısı kendiliğinden yeni güne geçer. Ödül, stok ve oyun loglarını etkilemez.</div>
+        <button
+          onClick={() => {
+            if (confirm('Günün Pilotları tablosu boşaltılacak (yeni gün). Oyun logları, stoklar ve ödüller DEĞİŞMEZ. Devam edilsin mi?')) resetLeaderboard();
+          }}
+          className={`${btn} ml-auto border-neon-gold text-neon-gold hover:bg-neon-gold/15`}
+        >
+          Liderlik Tablosunu Sıfırla (Yeni Gün)
+        </button>
+      </div>
+      {rows.length === 0 ? (
+        <div className="text-[15px] text-white/50">Bugün henüz kayıt yok.</div>
+      ) : (
+        <div className="grid grid-cols-5 gap-3">
+          {rows.map((r, i) => (
+            <div key={r.id} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2">
+              <div className="text-[13px] font-bold text-white/50">
+                {i + 1}. · {new Date(r.ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })} · {r.passed}/8
+              </div>
+              <div className="text-[22px] font-bold tracking-wider">{r.name}</div>
+              <div className="text-[18px] font-bold text-neon-gold">{r.score.toLocaleString('tr-TR')}</div>
+              <div className="font-mono text-[12px] text-white/40">{r.id.toUpperCase()}</div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

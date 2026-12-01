@@ -23,9 +23,12 @@ import { buildRuntime, settleResult } from './game/runtime';
 import { audio } from './lib/audio';
 import { Scene3D } from './three/Scene3D';
 import { commitGame, loadLogs, loadSettings, resetSettings, saveSettings } from './lib/store';
+import { addEntry, qualifyingRank } from './lib/leaderboard';
+import { InitialsEntry } from './components/InitialsEntry';
 import type { PlayLog, PlayerInfo, Settings } from './lib/types';
 
-type Screen = 'attract' | 'info' | 'stamp' | 'game' | 'result';
+/** initials: günün ilk 5'ine giren oyuncunun rumuz girişi (sonuç ekranından önce) */
+type Screen = 'attract' | 'info' | 'stamp' | 'game' | 'initials' | 'result';
 /** exitpin → exit: kiosk çıkışı (PIN + onay) */
 type AdminState = 'closed' | 'pin' | 'open' | 'exitpin' | 'exit' | 'exitnow';
 
@@ -43,6 +46,8 @@ export default function App() {
   const [runtime, setRuntime] = useState<StageRuntime[] | null>(null);
   const [player, setPlayer] = useState<PlayerInfo | null>(null);
   const [lastLog, setLastLog] = useState<PlayLog | null>(null);
+  const lastLogRef = useRef<PlayLog | null>(null);
+  lastLogRef.current = lastLog;
   const [progress, setProgress] = useState<Progress | null>(null);
   const [credits, setCredits] = useState<number>(() => Number(localStorage.getItem(CREDITS_KEY)) || 0);
   const [gameKey, setGameKey] = useState(0);
@@ -89,9 +94,14 @@ export default function App() {
     setScreen('game');
   }, []);
 
+  // liderlik tablosu: rumuz girişi bekleyen sıra (1–5)
+  const [leaderRank, setLeaderRank] = useState<number | null>(null);
+
   const onGameEnd = useCallback(
-    (result: GameResult) => {
-      const { log, settings: next } = settleResult(settingsRef.current, result, player, turboRef.current);
+    (result: GameResult, score: number) => {
+      const settled = settleResult(settingsRef.current, result, player, turboRef.current);
+      const log: PlayLog = { ...settled.log, score };
+      const next = settled.settings;
       // çökme-güvenli tek işlem: log + stok birlikte yazılır
       commitGame(log, next);
       setLogs(loadLogs());
@@ -105,10 +115,20 @@ export default function App() {
           else audio.fanfare(false);
         } else audio.consolation();
       }
-      setScreen('result');
+      // Günün Pilotları: ilk 5'e girdiyse önce rumuz sorulur (ödül/stok çoktan kaydedildi)
+      const rank = qualifyingRank(score, log.ts);
+      setLeaderRank(rank);
+      setScreen(rank ? 'initials' : 'result');
     },
     [player],
   );
+
+  const onInitialsDone = useCallback((name: string) => {
+    const log = lastLogRef.current;
+    if (log) addEntry({ id: log.id, name, score: log.score ?? 0, passed: log.passed, ts: log.ts });
+    setLeaderRank(null);
+    setScreen('result');
+  }, []);
 
   // ekran geçiş kilidi: her ekran değişiminden sonra 1.5 sn boyunca başlatma tuşları yok sayılır (tuş ezme koruması)
   const screenAt = useRef(performance.now());
@@ -252,13 +272,15 @@ export default function App() {
         return;
       }
       if ((screen === 'info' || screen === 'stamp') && idle > 20_000) backToAttract();
+      // rumuz girişi kendi 10 sn sayacıyla kaydeder; bu yalnızca emniyet ağı (ödül kaydı zaten yazıldı)
+      if (screen === 'initials' && idle > 30_000) onInitialsDone('');
       // sonuç ekranı kendi süresiyle döner; bu yalnızca emniyet ağı
       if (screen === 'result' && !championRef.current && idle > Math.max(20, settingsRef.current.resultTimeoutSec + 3) * 1000) backToAttract();
       // olağan dışı takılma emniyeti (en uzun Mod B oyunu ~2 dk)
       if (screen === 'game' && performance.now() - screenAt.current > 240_000 && idle > 180_000) backToAttract();
     }, 1000);
     return () => clearInterval(iv);
-  }, [admin, screen, backToAttract]);
+  }, [admin, screen, backToAttract, onInitialsDone]);
 
   // OTA: indirilen güncelleme yalnızca yönetici izin verdiyse ve kiosk gerçekten boştayken kurulur
   // (bekleme ekranı ≥15 sn açık, son 15 sn'de tuş/dokunuş yok, panel kapalı). Oyun/şampiyon ekranında ASLA.
@@ -285,7 +307,7 @@ export default function App() {
     }
   };
 
-  const playing = screen === 'game' || screen === 'result';
+  const playing = screen === 'game' || screen === 'initials' || screen === 'result';
   const champion = screen === 'result' && isChampionLog(settings, lastLog);
   championRef.current = champion;
 
@@ -329,6 +351,11 @@ export default function App() {
         {screen === 'stamp' && (
           <motion.div key="stamp" className="absolute inset-0 z-20" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', stiffness: 320, damping: 24 }}>
             <StampSelect bonusPct={settings.turboBonusPct} onPick={(t) => startGame(null, t)} onCancel={backToAttract} />
+          </motion.div>
+        )}
+        {screen === 'initials' && lastLog && leaderRank && (
+          <motion.div key={`initials-${lastLog.id}`} className="absolute inset-0 z-20" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.92 }} transition={{ duration: 0.25 }}>
+            <InitialsEntry score={lastLog.score ?? 0} rank={leaderRank} active={admin === 'closed' && !paused} onDone={onInitialsDone} />
           </motion.div>
         )}
         {screen === 'result' && lastLog && (

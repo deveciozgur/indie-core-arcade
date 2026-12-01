@@ -97,6 +97,8 @@ export interface PlayLog {
   turbo?: boolean;
   /** Ödül yedek/sürpriz havuzdan mı verildi (prizeStage null, prizeName dolu) */
   backup?: boolean;
+  /** Uçuş Skoru (liderlik tablosu; ödül/stok hesabına girmez; eski kayıtlarda yok) */
+  score?: number;
 }
 
 export interface PlayerInfo {

@@ -56,6 +56,12 @@ export function LeftPanel({ settings, logs, inGame, progress }: Props) {
                 color={progress.failed ? '#ff4757' : '#2ed573'}
               />
             </div>
+            <div className="mt-3 flex items-baseline justify-between rounded-2xl bg-[#fff7d6] px-4 py-2">
+              <span className="font-body text-[13px] font-bold tracking-wider text-ink/55">UÇUŞ SKORU</span>
+              <motion.span key={progress.score} initial={{ scale: 1.35 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 14 }} className="font-display text-[34px] font-bold leading-tight text-[#d99a00]">
+                {progress.score.toLocaleString('tr-TR')}
+              </motion.span>
+            </div>
             {progress.player && (
               <div className="mt-3 font-body text-[18px] text-ink/60">
                 Pilot: <b className="text-ink">{progress.player}</b>

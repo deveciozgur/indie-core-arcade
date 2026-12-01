@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { sceneBus } from '../game/bus';
 import { GameEngine, type EngineEvent, type GameResult, type StageRuntime } from '../game/engine';
+import { hitPoints, SUMMIT_BONUS } from '../lib/leaderboard';
 import type { PlayerInfo, Settings } from '../lib/types';
 import { SpacebarKey } from './SpacebarKey';
 
@@ -12,6 +13,8 @@ export interface Progress {
   failed: boolean;
   lastDiff: number | null;
   player: string;
+  /** anlık Uçuş Skoru */
+  score: number;
 }
 
 interface Props {
@@ -22,7 +25,8 @@ interface Props {
   player: PlayerInfo | null;
   inputEnabled: boolean;
   onProgress: (p: Progress) => void;
-  onEnd: (r: GameResult) => void;
+  /** oyun bitti: sonuç + Uçuş Skoru */
+  onEnd: (r: GameResult, score: number) => void;
 }
 
 interface Pop {
@@ -46,7 +50,9 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
   cbRef.current = { onEnd, onProgress };
   const zoneRef = useRef<HTMLDivElement>(null);
 
-  const [p, setP] = useState<Progress>({ stageIdx: 0, passed: 0, combo: 0, failed: false, lastDiff: null, player: player?.name ?? '' });
+  const [p, setP] = useState<Progress>({ stageIdx: 0, passed: 0, combo: 0, failed: false, lastDiff: null, player: player?.name ?? '', score: 0 });
+  // Uçuş Skoru (yalnızca liderlik tablosu; ödüle etkisi yok)
+  const scoreRef = useRef(0);
   const [decision, setDecision] = useState<number | null>(null);
   const [count, setCount] = useState<number | null>(null);
   const [pops, setPops] = useState<Pop[]>([]);
@@ -73,12 +79,16 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
           setDecision(null);
           break;
         case 'hit': {
-          setP((s) => ({ ...s, passed: e.index + 1, combo: e.combo, lastDiff: e.diffMs }));
+          // puan: durak no × merkeze yakınlık × kombo (görünen tolerans üzerinden)
+          const pts = hitPoints(e.index, e.diffMs, runtime[e.index]?.toleranceMs ?? 1, e.combo);
+          scoreRef.current += pts;
+          const score = scoreRef.current;
+          setP((s) => ({ ...s, passed: e.index + 1, combo: e.combo, lastDiff: e.diffMs, score }));
           // isabet kalitesi: iç çekirdek / orta / kenar (yalnızca geri bildirim)
           const label = e.grade === 'perfect' ? 'MÜKEMMEL!' : e.grade === 'great' ? 'HARİKA!' : 'KIL PAYI!';
           const col = e.grade === 'perfect' ? '#ffd32a' : e.grade === 'great' ? '#2ed573' : '#ffa502';
           const ms = `${e.diffMs >= 0 ? '+' : '−'}${Math.abs(Math.round(e.diffMs))} ms`;
-          pop(label, col, e.grade === 'close' ? `SON ANDA! ${ms}` : ms);
+          pop(label, col, `${e.grade === 'close' ? `SON ANDA! ${ms}` : ms} · +${pts.toLocaleString('tr-TR')}`);
           break;
         }
         case 'decision':
@@ -90,11 +100,15 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
           pop(txt, '#ff4757', `PUF! ${e.diffMs >= 0 ? '+' : '−'}${Math.abs(Math.round(e.diffMs))} ms`);
           break;
         }
-        case 'summit':
-          pop('ZİRVE!', '#ffd32a');
+        case 'summit': {
+          scoreRef.current += SUMMIT_BONUS;
+          const score = scoreRef.current;
+          setP((s) => ({ ...s, score }));
+          pop('ZİRVE!', '#ffd32a', `+${SUMMIT_BONUS.toLocaleString('tr-TR')} ZİRVE BONUSU`);
           break;
+        }
         case 'end':
-          cbRef.current.onEnd(e.result);
+          cbRef.current.onEnd(e.result, scoreRef.current);
           break;
       }
     };

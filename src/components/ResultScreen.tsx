@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import type { PlayLog, Settings } from '../lib/types';
 import { DEFAULT_STAGES } from '../lib/defaults';
+import { todayTop } from '../lib/leaderboard';
 import { Prize3D } from '../three/Prize3D';
 import { PrizeIcon } from './PrizeIcon';
 
@@ -28,6 +29,11 @@ export function ResultScreen({ settings, log, onDone, paused = false }: Props & 
       : null;
   const isConsolation = !!stage && !log.summit && !log.cashedOut && (settings.ruleMode === 'risk' || log.passed === 0);
   const gold = log.summit || (log.prizeStage ?? 0) >= 7;
+  // bu oyun günün ilk 5'inde mi (rumuz girişinden sonra tabloda)
+  const leaderRank = useMemo(() => {
+    const i = todayTop().findIndex((e) => e.id === log.id);
+    return i >= 0 ? i + 1 : null;
+  }, [log.id]);
 
   useEffect(() => {
     const skip = setTimeout(() => setCanSkip(true), 2000);
@@ -140,6 +146,13 @@ export function ResultScreen({ settings, log, onDone, paused = false }: Props & 
           </motion.div>
 
           <div className="mt-8 font-display text-[26px] font-semibold text-ink/60">{sub}</div>
+          {log.score !== undefined && (
+            <div className="mt-3 inline-flex items-center gap-3 rounded-full bg-[#fff7d6] px-5 py-1.5">
+              <span className="font-body text-[16px] font-bold tracking-wider text-ink/55">UÇUŞ SKORU</span>
+              <span className="font-display text-[30px] font-bold leading-tight text-[#d99a00]">{log.score.toLocaleString('tr-TR')}</span>
+              {leaderRank && <span className="rounded-full bg-gold px-3 py-0.5 font-display text-[18px] font-bold text-ink">🏆 Günün {leaderRank}. pilotu</span>}
+            </div>
+          )}
 
           {stage ? (
             <>

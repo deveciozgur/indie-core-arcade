@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import type { Settings } from '../lib/types';
+import { LeaderboardCard } from './LeaderboardCard';
 import { SpacebarKey } from './SpacebarKey';
 
 interface Props {
@@ -50,6 +51,11 @@ export function AttractScreen({ settings, credits, turboReady = false, demo = fa
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
+
+      {/* Günün Pilotları: roketin sağında, çağrı katmanı ile alt butonun arasında */}
+      <div className="absolute right-3 top-[392px]">
+        <LeaderboardCard />
       </div>
 
       <div className="absolute left-0 right-0 bottom-[30px] flex flex-col items-center gap-5">
