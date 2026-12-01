@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-"Indie Core Launchpad": a one-button (`SPACE`) vertical rocket timing game for an event lobby kiosk. Players fire at 8 stage lines in turn, and each line awards a physical prize. It runs offline, fullscreen at a fixed 1920×1080, as an Electron desktop app installed with a Setup.exe (primary), or in Chrome kiosk mode via the `START_KIOSK_*` launchers (fallback). The UI text and code comments are in **Turkish**; keep new user-facing strings and comments in Turkish. `README.md` is in **English**, with a Turkish copy in `README.tr.md`: update both when features change.
+"Indie Core Launchpad": a one-button (`SPACE`) vertical rocket timing game for an event lobby kiosk. Players fire at 8 stage lines in turn, and each line awards a physical prize. It runs offline, fullscreen at a fixed 1920×1080, as an Electron desktop app installed with a Setup.exe (primary), or in Chrome kiosk mode via the `START_KIOSK_*` launchers (fallback). The UI text and code comments are in **Turkish**; keep new user-facing strings and comments in Turkish. `README.md` is in **English** only (no Turkish copy).
 
 ## Commands
 

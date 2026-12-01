@@ -1,7 +1,5 @@
 # Indie Core Launchpad: Lobby Prize Rocket
 
-[Türkçe README](README.tr.md)
-
 A one-button (`SPACE`) vertical rocket timing game with 8 stages. It runs fullscreen at 1920×1080 in kiosk mode and needs no internet.
 
 This repository holds both the game's source code and the Windows installers and auto-update files ([Releases](../../releases)). Installed kiosks download new versions from here.
