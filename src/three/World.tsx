@@ -300,11 +300,149 @@ function Nebula() {
   );
 }
 
+/**
+ * Yörünge çevresi (Durak 6–8 civarı): yavaşça dönen halkalı uzay istasyonu, süzülen uydular ve
+ * uzakta kenar ışığı (fresnel) ile ayrışan dev gezegen silüeti. Seyir lambaları HDR (bloom) ve
+ * paylaşılan materyallerle yanıp söner — kare başına yalnızca birkaç renk/dönüş güncellemesi.
+ */
+function Orbital() {
+  const station = useRef<THREE.Group>(null);
+  const ring = useRef<THREE.Group>(null);
+  const sats = useRef<(THREE.Group | null)[]>([]);
+  const giant = useRef<THREE.Group>(null);
+  const m = useMemo(
+    () => ({
+      hull: new THREE.MeshStandardMaterial({ color: '#dfe4f2', roughness: 0.35, metalness: 0.75, envMapIntensity: 1.3 }),
+      panel: new THREE.MeshStandardMaterial({ color: '#1d3a8a', emissive: '#0b2a6b', emissiveIntensity: 0.6, roughness: 0.25, metalness: 0.6 }),
+      red: new THREE.MeshBasicMaterial({ toneMapped: false, fog: false }),
+      green: new THREE.MeshBasicMaterial({ toneMapped: false, fog: false }),
+      white: new THREE.MeshBasicMaterial({ toneMapped: false, fog: false }),
+      windows: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.7, 0.8), toneMapped: false, fog: false }),
+      giantBody: new THREE.MeshBasicMaterial({ color: '#120d2e', fog: false }), // ışıksız: saf silüet
+      giantRim: new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        toneMapped: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: { c: { value: new THREE.Color(0.15, 0.6, 1.1) } },
+        vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+        fragmentShader: 'uniform vec3 c; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - max(dot(vN, vV), 0.0), 3.0); float side = 0.45 + 0.55 * smoothstep(-0.4, 0.8, vN.x + vN.y * 0.4); gl_FragColor = vec4(c * f * side, 1.0); }',
+      }),
+    }),
+    [],
+  );
+  useEffect(() => () => Object.values(m).forEach((x) => x.dispose()), [m]);
+  const satDefs = useMemo(
+    () => [
+      { pos: [7.5, 33, -19] as const, spin: 0.35, ph: 0 },
+      { pos: [-11, 47, -27] as const, spin: -0.25, ph: 0.4 },
+      { pos: [13, 50, -31] as const, spin: 0.2, ph: 0.75 },
+    ],
+    [],
+  );
+
+  useFrame(() => {
+    const t = frame.time;
+    if (station.current) station.current.rotation.y = t * 0.05;
+    if (ring.current) ring.current.rotation.z = t * 0.12;
+    for (let i = 0; i < sats.current.length; i++) {
+      const s = sats.current[i];
+      if (!s) continue;
+      const d = satDefs[i];
+      s.rotation.set(Math.sin(t * 0.2 + i) * 0.3, t * d.spin, 0.25);
+      s.position.y = d.pos[1] + Math.sin(t * 0.3 + i * 2) * 0.4;
+    }
+    if (giant.current) giant.current.rotation.y = t * 0.015;
+    // seyir lambaları: kırmızı/yeşil çift çakma, beyaz strob
+    const p = (t * 0.8) % 1;
+    const rg = p < 0.08 || (p > 0.16 && p < 0.24) ? 1 : 0.05;
+    m.red.color.setRGB(4 * rg, 0.3 * rg, 0.2 * rg);
+    m.green.color.setRGB(0.2 * rg, 3.6 * rg, 0.8 * rg);
+    const w = (t * 1.3 + 0.5) % 1 < 0.06 ? 1 : 0.08;
+    m.white.color.setRGB(4 * w, 4 * w, 4.4 * w);
+  });
+
+  return (
+    <group>
+      {/* uzay istasyonu */}
+      <group ref={station} position={[-9.5, 41, -24]} rotation={[0.35, 0, 0.2]}>
+        <mesh material={m.hull}>
+          <cylinderGeometry args={[0.45, 0.45, 2.6, 16]} />
+        </mesh>
+        <mesh material={m.windows} position={[0, 0.4, 0]}>
+          <cylinderGeometry args={[0.46, 0.46, 0.08, 16]} />
+        </mesh>
+        <group ref={ring}>
+          <group rotation-x={Math.PI / 2}>
+            <mesh material={m.hull}>
+              <torusGeometry args={[2.3, 0.2, 10, 48]} />
+            </mesh>
+            {[0, 1, 2, 3].map((k) => (
+              <mesh key={k} material={m.hull} rotation-z={(k * Math.PI) / 2}>
+                <boxGeometry args={[4.6, 0.08, 0.08]} />
+              </mesh>
+            ))}
+          </group>
+          <mesh material={m.red} position={[2.3, 0, 0]}>
+            <sphereGeometry args={[0.12, 8, 6]} />
+          </mesh>
+          <mesh material={m.green} position={[-2.3, 0, 0]}>
+            <sphereGeometry args={[0.12, 8, 6]} />
+          </mesh>
+        </group>
+        {[-1, 1].map((sgn) => (
+          <mesh key={sgn} material={m.panel} position={[0, sgn * 1.7, 0]} rotation-y={0.3}>
+            <boxGeometry args={[3.6, 0.04, 1.1]} />
+          </mesh>
+        ))}
+        <mesh material={m.white} position={[0, 1.45, 0]}>
+          <sphereGeometry args={[0.1, 8, 6]} />
+        </mesh>
+      </group>
+
+      {/* uydular */}
+      {satDefs.map((d, i) => (
+        <group
+          key={i}
+          position={[d.pos[0], d.pos[1], d.pos[2]]}
+          ref={(el) => {
+            sats.current[i] = el;
+          }}
+        >
+          <mesh material={m.hull}>
+            <boxGeometry args={[0.5, 0.5, 0.7]} />
+          </mesh>
+          {[-1, 1].map((sgn) => (
+            <mesh key={sgn} material={m.panel} position={[sgn * 1.0, 0, 0]}>
+              <boxGeometry args={[1.4, 0.03, 0.55]} />
+            </mesh>
+          ))}
+          <mesh material={i % 2 ? m.green : m.red} position={[0, 0.34, 0]}>
+            <sphereGeometry args={[0.07, 8, 6]} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* uzak dev gezegen silüeti: sol üstte, hedef halkalardan uzakta; koyu gövde + camgöbeği atmosfer kenarı */}
+      <group ref={giant} position={[-30, 72, -85]}>
+        <mesh material={m.giantBody}>
+          <sphereGeometry args={[12, 40, 28]} />
+        </mesh>
+        <mesh material={m.giantRim} scale={1.025}>
+          <sphereGeometry args={[12, 40, 28]} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
 export function World() {
   return (
     <>
       <SkyAndFog />
       <Nebula />
+      <Orbital />
       <Clouds />
       <Planets />
       <Stars />

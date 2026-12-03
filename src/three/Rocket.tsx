@@ -143,8 +143,18 @@ export function Rocket() {
       flameInner: new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.4, 2.6), transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }),
       // dış neon hale: geniş, kısa, camgöbeği plazma kılıfı (iç çekirdek beyaz-sarı · gövde turuncu · hale cyan)
       flameHalo: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.9, 2.6), transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }),
+      // gövde neon enerji şeritleri (HDR camgöbeği): itkiyle parlar, beklemede nefes alır
+      neon: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.8, 2.4), toneMapped: false }),
     }),
     [],
+  );
+  const stripG = useMemo(() => new THREE.BoxGeometry(0.03, 0.44, 0.055), []);
+  useEffect(
+    () => () => {
+      stripG.dispose();
+      for (const m of Object.values(mats)) m.dispose();
+    },
+    [stripG, mats],
   );
   const glowCold = useMemo(() => new THREE.Color(1.6, 0.9, 0.35), []);
   const glowHot = useMemo(() => new THREE.Color(4.5, 1.4, 0.1), []);
@@ -310,6 +320,10 @@ export function Rocket() {
     pl.intensity = Math.max(thrust * 14, hot * 9) * flick;
     pl.color.copy(lightWarm).lerp(lightHot, Math.min(1, thrust * 0.8));
     if (thrust > 1) pl.color.lerp(lightCyan, Math.min(1, (thrust - 1) * 3));
+    // neon şeritler: beklemede yumuşak nefes, uçuşta itkiyle güçlenir; PERFECT/zirve aşırı itkisinde altına kayar
+    const nk = (0.55 + Math.min(1.4, thrust) * 0.75) * (0.85 + Math.sin(t * 5.5) * 0.15);
+    const gold = thrust > 1 ? Math.min(1, (thrust - 1) * 2) : 0;
+    mats.neon.color.setRGB((0.04 + gold * 2.4) * nk, (1.15 + gold * 0.6) * nk, 2.0 * (1 - gold * 0.85) * nk);
 
     // nozülün dünya konumu (egzoz partikülleri ve plazma izi buradan çıkar) – nesne üretmeden
     flameRoot.current!.updateWorldMatrix(true, false);
@@ -355,6 +369,12 @@ export function Rocket() {
                     </group>
                   </group>
                 ))}
+                {/* neon enerji şeritleri: kokpit penceresinin iki yanında (±42°) ve arkada, gövde boyunca */}
+                {[Math.PI * 1.5 - 0.73, Math.PI * 1.5 + 0.73, Math.PI / 2].map((a, k) => {
+                  return (
+                    <mesh key={`neon${k}`} geometry={stripG} material={mats.neon} position={[Math.cos(a) * 0.38, -0.72, -Math.sin(a) * 0.38]} rotation={[0, a, 0]} />
+                  );
+                })}
                 <group position={[0, -0.78, 0.352]}>
                   <mesh material={mats.titanium} castShadow>
                     <torusGeometry args={[0.15, 0.032, 12, 32]} />
