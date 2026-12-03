@@ -2,7 +2,7 @@
   "name": "indie-core-launchpad",
   "productName": "Indie Core Launchpad",
   "private": true,
-  "version": "1.1.14",
+  "version": "1.1.15",
   "description": "Indie Core Launchpad — tek tuşlu roket ödül oyunu (etkinlik fuaye kiosku)",
   "author": "Indie Core",
   "main": "electron/main.cjs",
