@@ -165,18 +165,23 @@ export default function App() {
   }, [screen, admin]);
   useEffect(() => () => demoFlight.stop(), []);
 
-  // ESC menüsü: oyun/demo motoru, 3D döngü, gösteri olayları ve sesler donar; kapanınca kaldığı yerden devam eder
+  // ESC menüsü: oyun/demo motoru, 3D döngü, gösteri olayları ve sesler donar; kapanınca kaldığı yerden devam eder.
+  // Oyun sırasında yönetici PIN'i / paneli / çıkış akışı doğrudan (Ctrl+Shift+A, köşe tıklaması, Ctrl+Shift+Q) açılırsa da
+  // motor donar: oyuncu tuşa basamazken roket arkada akıp kendiliğinden "geç kaldın" diye yanmasın.
+  const staffOverGame = admin !== 'closed' && screen === 'game';
   useEffect(() => {
+    const freeze = paused || staffOverGame;
     sceneBus.paused = paused;
-    audio.setPaused(paused && admin === 'closed'); // yönetici panelinde ses testleri duyulabilsin
-    if (paused) {
+    // yönetici panelinde ses testleri duyulabilsin; ama donmuş oyunun motor uğultusu panel açıkken sürmesin
+    audio.setPaused((paused && admin === 'closed') || staffOverGame);
+    if (freeze) {
       demoFlight.pause();
       sceneBus.engine?.pause();
     } else {
       demoFlight.resume();
       sceneBus.engine?.resume();
     }
-  }, [paused, admin]);
+  }, [paused, admin, staffOverGame]);
 
   const onPauseAction = useCallback((a: PauseAction) => {
     if (a === 'resume') setPaused(false);
@@ -235,6 +240,12 @@ export default function App() {
         e.stopImmediatePropagation(); // seçim/oyun ekranlarının kendi ESC dinleyicilerine gitmesin
         if (admin === 'open') setAdmin('closed'); // panel kapanır → (duraklatılmışsa) menüye dönülür
         else if (admin === 'closed') setPaused((p) => !p);
+        else if (admin === 'pin' || admin === 'exitpin' || admin === 'exit') {
+          // PIN / çıkış onayı: ESC = vazgeç (menüden açıldıysa menüye, değilse oyuna/ekrana dönülür)
+          exitDirect.current = false;
+          exitPin.current = '';
+          setAdmin('closed');
+        }
         return;
       }
       // menü açıkken (veya menüden açılan akış sürerken) oyun tuşları çalışmaz
@@ -373,7 +384,7 @@ export default function App() {
             exit={{ opacity: 0, scale: 0.85, y: 120 }}
             transition={{ type: 'spring', stiffness: 240, damping: 22, opacity: { duration: 0.3 } }}
           >
-            {champion ? <ChampionScreen settings={settings} log={lastLog} onDone={backToAttract} /> : <ResultScreen settings={settings} log={lastLog} onDone={backToAttract} paused={paused} />}
+            {champion ? <ChampionScreen settings={settings} log={lastLog} onDone={backToAttract} /> : <ResultScreen settings={settings} log={lastLog} onDone={backToAttract} paused={paused || admin !== 'closed'} />}
           </motion.div>
         )}
       </AnimatePresence>
