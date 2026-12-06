@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "vite.config.ts", "kiosk-exit-plugin.ts"]
+  "include": ["src", "vite.config.ts", "vitest.config.ts", "kiosk-exit-plugin.ts"]
 }

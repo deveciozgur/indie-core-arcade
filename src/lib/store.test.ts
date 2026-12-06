@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import { storage } from '../test/setup';
+import { fairSettings, makeLog } from '../test/fixtures';
+import { BRANDING_VERSION, DEFAULT_SETTINGS } from './defaults';
+import {
+  appendLog,
+  commitGame,
+  getStorageError,
+  loadLogs,
+  loadSettings,
+  parseFullBackup,
+  recoverPendingWrite,
+  restoreFullBackup,
+  saveSettings,
+  type FullBackup,
+} from './store';
+
+const SETTINGS_KEY = 'ic-launchpad-settings-v1';
+const LOGS_KEY = 'ic-launchpad-logs-v1';
+const PENDING_KEY = 'ic-launchpad-pending-v1';
+
+describe('ayarlar: yükleme ve birleştirme', () => {
+  it('kayıt yoksa varsayılanlar döner', () => {
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('eksik durak alanları varsayılanlarla tamamlanır', () => {
+    storage.setItem(SETTINGS_KEY, JSON.stringify({ brandingV: BRANDING_VERSION, stages: [{ stock: 7 }] }));
+    const s = loadSettings();
+    expect(s.stages).toHaveLength(8);
+    expect(s.stages[0]).toEqual({ ...DEFAULT_SETTINGS.stages[0], stock: 7 });
+    expect(s.stages[7]).toEqual(DEFAULT_SETTINGS.stages[7]);
+    expect(s.backupPrize).toEqual(DEFAULT_SETTINGS.backupPrize);
+  });
+
+  it('eski kayıttaki pin alanı atılır ve kayıt hemen düzeltilir', () => {
+    storage.setItem(SETTINGS_KEY, JSON.stringify({ brandingV: BRANDING_VERSION, pin: 'x' }));
+    expect('pin' in loadSettings()).toBe(false);
+    expect('pin' in JSON.parse(storage.getItem(SETTINGS_KEY)!)).toBe(false);
+  });
+
+  it('eski markalama sürümü bir kez yeni varsayılan metinlere taşınır', () => {
+    storage.setItem(SETTINGS_KEY, JSON.stringify({ brandingV: 1, title: 'ESKİ', volume: 0.3 }));
+    const s = loadSettings();
+    expect(s.title).toBe(DEFAULT_SETTINGS.title);
+    expect(s.brandingV).toBe(BRANDING_VERSION);
+    expect(s.volume).toBe(0.3); // diğer ayarlar korunur
+    // taşıma sonrası Admin'den yapılan değişiklik korunur
+    saveSettings({ ...s, title: 'YENİ' });
+    expect(loadSettings().title).toBe('YENİ');
+  });
+});
+
+describe('güvenli yazım (.bak)', () => {
+  it('her yazımda önceki değer .bak anahtarına kopyalanır', () => {
+    saveSettings(fairSettings({ volume: 0.1 }));
+    saveSettings(fairSettings({ volume: 0.2 }));
+    expect(JSON.parse(storage.getItem(SETTINGS_KEY + '.bak')!).volume).toBe(0.1);
+    expect(loadSettings().volume).toBe(0.2);
+  });
+
+  it('ana kayıt bozuksa .bak kopyasından okunur', () => {
+    saveSettings(fairSettings({ volume: 0.4 }));
+    saveSettings(fairSettings({ volume: 0.5 }));
+    storage.setItem(SETTINGS_KEY, '{bozuk');
+    expect(loadSettings().volume).toBe(0.4);
+
+    appendLog(makeLog({ id: 'a' }));
+    appendLog(makeLog({ id: 'b' }));
+    storage.setItem(LOGS_KEY, '[bozuk');
+    expect(loadLogs().map((l) => l.id)).toEqual(['a']);
+  });
+
+  it('depolama tamamen doluysa hata Admin için kaydedilir', () => {
+    storage.failWrites = true;
+    saveSettings(fairSettings());
+    expect(getStorageError()).toMatch(/DEPOLAMA DOLU/);
+    storage.failWrites = false;
+    saveSettings(fairSettings());
+    expect(getStorageError()).toBeNull();
+  });
+});
+
+describe('loglar ve çökme-güvenli kayıt', () => {
+  it('aynı log ikinci kez eklenmez', () => {
+    const l = makeLog({ id: 'x' });
+    appendLog(l);
+    appendLog(l);
+    expect(loadLogs()).toHaveLength(1);
+  });
+
+  it('commitGame log ve stoğu yazar, bekleyen kaydı siler', () => {
+    const s = fairSettings({}, { 1: { stock: 41 } });
+    commitGame(makeLog({ id: 'g1', prizeStage: 1 }), s);
+    expect(loadLogs().map((l) => l.id)).toEqual(['g1']);
+    expect(loadSettings().stages[0].stock).toBe(41);
+    expect(storage.getItem(PENDING_KEY)).toBeNull();
+  });
+
+  it('yarım kalan kayıt açılışta tamamlanır (log + stok)', () => {
+    const s = fairSettings({}, { 2: { stock: 9 } });
+    storage.setItem(PENDING_KEY, JSON.stringify({ log: makeLog({ id: 'p1', prizeStage: 2 }), settings: s }));
+    expect(recoverPendingWrite()).toBe(true);
+    expect(loadLogs().map((l) => l.id)).toEqual(['p1']);
+    expect(loadSettings().stages[1].stock).toBe(9);
+    expect(storage.getItem(PENDING_KEY)).toBeNull();
+  });
+
+  it('log zaten yazılmışsa kurtarma onu ikinci kez eklemez', () => {
+    const log = makeLog({ id: 'p2' });
+    appendLog(log);
+    storage.setItem(PENDING_KEY, JSON.stringify({ log, settings: fairSettings() }));
+    recoverPendingWrite();
+    expect(loadLogs()).toHaveLength(1);
+  });
+
+  it('bekleyen kayıt yoksa kurtarma bir şey yapmaz', () => {
+    expect(recoverPendingWrite()).toBe(false);
+  });
+});
+
+describe('tam yedek', () => {
+  const valid = (): FullBackup => ({
+    app: 'indie-core-launchpad',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    settings: fairSettings(),
+    logs: [makeLog({ id: 'ok' })],
+    credits: 3,
+    muted: true,
+  });
+
+  it('geçersiz JSON ve başka uygulamanın dosyası reddedilir', () => {
+    expect(() => parseFullBackup('{')).toThrow(/JSON/);
+    expect(() => parseFullBackup(JSON.stringify({ ...valid(), app: 'baska' }))).toThrow(/yedek dosyası değil/);
+    expect(() => parseFullBackup(JSON.stringify({ ...valid(), logs: 'x' }))).toThrow();
+  });
+
+  it('bozuk log satırları atılır', () => {
+    const b = { ...valid(), logs: [makeLog({ id: 'ok' }), null, { id: 5, ts: 1 }, { id: 'nan', ts: 'x' }] };
+    expect(parseFullBackup(JSON.stringify(b)).logs.map((l) => l.id)).toEqual(['ok']);
+  });
+
+  it('geri yükleme ayarları, logları ve hak sayısını yazar; negatif hak 0 olur', () => {
+    const b = { ...valid(), credits: -4 };
+    b.settings.stages[0].stock = 123;
+    restoreFullBackup(parseFullBackup(JSON.stringify(b)));
+    expect(loadSettings().stages[0].stock).toBe(123);
+    expect(loadLogs().map((l) => l.id)).toEqual(['ok']);
+    expect(storage.getItem('ic-launchpad-credits')).toBe('0');
+    expect(storage.getItem('ic-launchpad-muted')).toBe('1');
+  });
+});
