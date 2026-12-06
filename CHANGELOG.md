@@ -6,9 +6,11 @@ Every published version is listed on GitHub Releases (`deveciozgur/indie-core-ar
 - Documentation: added `CHANGELOG.md`; documented Stamp/Turbo Boost, the `fallback`/`backup` stock modes, the big-prize time lock, `graceMs`, Economy & Balance, and the rules for freezing the game while the staff panel is open in `CLAUDE.md`.
 
 ### Added
+- PIN brute-force protection: after 5 wrong PIN entries in a row, the PIN pad locks for 30 s ("Çok fazla hatalı deneme · N sn bekleyin" (Too many wrong attempts · wait N s)), doubling with each further wrong entry up to 5 minutes; the counter resets after 15 minutes without a wrong entry or on a correct PIN. The desktop app's exit bridge and the Chrome kiosk exit endpoint enforce the same limit.
 - Unit tests (`npm test`, Vitest) for prize odds, prize settlement, persistence/backups, PIN checks, the leaderboard and the event report.
 
 ### Changed
+- Desktop app: only pages from the app's own `dist` folder are trusted (navigation and IPC), instead of any local `file://` page; the version/update-status bridge calls now check the sender too. The self-test reports this as `trustedBridge`.
 - Electron updated to 45.6.1 (patch release with Chromium security fixes); Fredoka/Rubik fonts updated to 5.3.1.
 - Build tooling: `tar` forced to 8.x through `overrides` to close a high-severity advisory in the `electron-builder` dependency chain (build machine only; nothing ships in the app).
 

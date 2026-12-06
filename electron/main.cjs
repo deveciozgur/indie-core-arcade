@@ -14,6 +14,7 @@ const { app, BrowserWindow, Menu, ipcMain, powerSaveBlocker, screen, session } =
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const { fileURLToPath } = require('node:url');
 const { autoUpdater } = require('electron-updater');
 
 // Yönetici PIN'i (sunucu tarafı doğrulama). Düz metin YOK: yalnızca SHA-256 özeti (tek kaynak src/lib/defaults.ts →
@@ -33,6 +34,27 @@ function readAdminPinHash() {
 }
 const ADMIN_PIN_HASH = readAdminPinHash();
 const pinMatches = (pin) => !!ADMIN_PIN_HASH && /^\d{4}$/.test(String(pin)) && createHash('sha256').update(String(pin)).digest('hex') === ADMIN_PIN_HASH;
+
+// PIN deneme sınırı (kaba kuvvet koruması, src/lib/pinGuard.ts ile aynı kural): ilk 5 hatalı deneme serbest, sonra her
+// hatada bekleme ikiye katlanır (30 sn → … en fazla 5 dk); 15 dk hatasız geçerse sayaç sıfırlanır. Kilitliyken doğru PIN de reddedilir.
+const pinGuard = { fails: 0, lastFail: 0, lockUntil: 0 };
+function pinAttempt(pin) {
+  const now = Date.now();
+  if (now < pinGuard.lockUntil) return false;
+  if (now - pinGuard.lastFail > 15 * 60_000) pinGuard.fails = 0;
+  if (pinMatches(pin)) {
+    pinGuard.fails = 0;
+    return true;
+  }
+  pinGuard.fails++;
+  pinGuard.lastFail = now;
+  if (pinGuard.fails >= 5) {
+    const lock = Math.min(5 * 60_000, 30_000 * 2 ** (pinGuard.fails - 5));
+    pinGuard.lockUntil = now + lock;
+    appLog(`çok fazla hatalı PIN denemesi (${pinGuard.fails}): ${lock / 1000} sn kilit`);
+  }
+  return false;
+}
 const DEV_URL = process.env.ELECTRON_DEV_URL || '';
 const isDev = !!DEV_URL;
 // Servis testi: `IndieCoreLaunchpad.exe --selftest=<klasör>` → gizli pencerede açılır, WebGL / demo / çıkış köprüsü /
@@ -159,8 +181,18 @@ function installUpdateNow() {
   return true;
 }
 
+// Üretimde yalnızca paketin kendi dist klasöründeki dosyalar "uygulama" sayılır (başka bir yerel file:// sayfası değil)
+const DIST_DIR = path.resolve(__dirname, '..', 'dist');
+const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 function appUrlOk(url) {
-  return isDev ? url.startsWith(DEV_URL) : url.startsWith('file://');
+  if (isDev) return url.startsWith(DEV_URL);
+  if (!url.startsWith('file://')) return false;
+  try {
+    const p = path.resolve(fileURLToPath(url));
+    return samePath(p.slice(0, DIST_DIR.length + 1), DIST_DIR + path.sep);
+  } catch {
+    return false;
+  }
 }
 
 /** Kiosk her zaman ANA monitörde tam ekran açılır (ikinci ekran / projeksiyon bağlı olsa bile) */
@@ -297,6 +329,8 @@ async function runSelfTest() {
           demoOverlay: document.body.innerText.includes('TUŞUNA BAS'),
           badge: document.body.innerText.includes('LAUNCH ZONE'),
           bridge: !!window.kioskApp && window.kioskApp.isDesktop === true,
+          // sayfa ana süreç tarafından "uygulama" olarak tanınıyor mu (appUrlOk): değilse PIN'li çıkış da çalışmaz
+          trustedBridge: (await window.kioskApp.getUpdateStatus()) !== null,
           wrongPinRejected: wrongPin === false,
           settingsStored: !!localStorage.getItem('ic-launchpad-settings-v1'),
           previousRunMarker: prev,
@@ -356,7 +390,7 @@ function load() {
 // Oyun içinden PIN onaylı çıkış (preload → window.kioskApp.quit)
 ipcMain.handle('kiosk:quit', (e, pin) => {
   if (!appUrlOk(e.senderFrame?.url ?? '')) return false;
-  if (!pinMatches(pin)) return false;
+  if (!pinAttempt(pin)) return false;
   appLog('PIN onaylı çıkış');
   allowQuit = true;
   session.defaultSession.flushStorageData();
@@ -366,8 +400,8 @@ ipcMain.handle('kiosk:quit', (e, pin) => {
 
 // Güncelleme köprüsü (yalnızca oyun sayfasından)
 const fromApp = (e) => appUrlOk(e.senderFrame?.url ?? '');
-ipcMain.handle('get-app-version', () => app.getVersion());
-ipcMain.handle('get-update-status', () => updateStatus);
+ipcMain.handle('get-app-version', (e) => (fromApp(e) ? app.getVersion() : ''));
+ipcMain.handle('get-update-status', (e) => (fromApp(e) ? updateStatus : null));
 ipcMain.handle('check-for-updates', (e) => {
   if (!fromApp(e)) return false;
   checkForUpdates();

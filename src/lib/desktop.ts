@@ -14,8 +14,10 @@ export interface UpdateStatus {
 interface KioskApp {
   isDesktop: true;
   quit: (pin: string) => Promise<boolean>;
+  /** ana süreç sayfayı uygulama olarak tanımazsa '' */
   version: () => Promise<string>;
-  getUpdateStatus: () => Promise<UpdateStatus>;
+  /** ana süreç sayfayı uygulama olarak tanımazsa null */
+  getUpdateStatus: () => Promise<UpdateStatus | null>;
   checkForUpdates: () => Promise<boolean>;
   installUpdate: () => Promise<boolean>;
   onUpdateStatus: (cb: (s: UpdateStatus) => void) => () => void;
@@ -49,7 +51,7 @@ export function useUpdateStatus(): UpdateStatus | null {
 export function useAppVersion(): string {
   const [v, setV] = useState<string>(__APP_VERSION__);
   useEffect(() => {
-    if (desktop) void desktop.version().then(setV);
+    if (desktop) void desktop.version().then((x) => x && setV(x));
   }, []);
   return v;
 }

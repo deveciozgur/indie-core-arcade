@@ -33,6 +33,26 @@ function isLoopback(addr: string | undefined) {
   return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
 }
 
+/**
+ * PIN deneme sınırı (kaba kuvvet koruması, src/lib/pinGuard.ts ile aynı kural): ilk 5 hatalı deneme serbest, sonra her hatada
+ * bekleme ikiye katlanır (30 sn → … en fazla 5 dk); 15 dk hatasız geçerse sayaç sıfırlanır. Kilitliyken doğru PIN de reddedilir (429).
+ */
+const guard = { fails: 0, lastFail: 0, lockUntil: 0 };
+function pinAttempt(pin: string, adminPinSha256: string): 'ok' | 'wrong' | 'locked' {
+  const now = Date.now();
+  if (now < guard.lockUntil) return 'locked';
+  if (now - guard.lastFail > 15 * 60_000) guard.fails = 0;
+  // PIN düz metin olarak tutulmaz: gelen PIN'in SHA-256 özeti karşılaştırılır
+  if (/^\d{4}$/.test(pin) && createHash('sha256').update(pin).digest('hex') === adminPinSha256) {
+    guard.fails = 0;
+    return 'ok';
+  }
+  guard.fails++;
+  guard.lastFail = now;
+  if (guard.fails >= 5) guard.lockUntil = now + Math.min(5 * 60_000, 30_000 * 2 ** (guard.fails - 5));
+  return 'wrong';
+}
+
 function handler(root: string, adminPinSha256: string) {
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     if ((req.url ?? '').split('?')[0] !== '/__kiosk/exit') return next();
@@ -56,8 +76,9 @@ function handler(root: string, adminPinSha256: string) {
       } catch {
         /* geçersiz gövde */
       }
-      // PIN düz metin olarak tutulmaz: gelen PIN'in SHA-256 özeti karşılaştırılır
-      if (!/^\d{4}$/.test(pin) || createHash('sha256').update(pin).digest('hex') !== adminPinSha256) return json(401, { ok: false });
+      const r = pinAttempt(pin, adminPinSha256);
+      if (r === 'locked') return json(429, { ok: false, locked: true });
+      if (r === 'wrong') return json(401, { ok: false });
       try {
         writeFileSync(path.join(root, EXIT_FLAG), new Date().toISOString());
       } catch {
