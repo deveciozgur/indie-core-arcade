@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-"Indie Core Launchpad": a one-button (`SPACE`) vertical rocket timing game for an event lobby kiosk. Players fire at 8 stage lines in turn, and each line awards a physical prize. It runs offline, fullscreen at a fixed 1920×1080, as an Electron desktop app installed with a Setup.exe (primary), or in Chrome kiosk mode via the `START_KIOSK_*` launchers (fallback). The UI text and code comments are in **Turkish**; keep new user-facing strings and comments in Turkish. `README.md` is in **English** only (no Turkish copy).
+"Indie Core Launchpad": a one-button (`SPACE`) vertical rocket timing game for an event lobby kiosk. Players fire at 8 stage lines in turn, and each line awards a physical prize. It runs offline, fullscreen at a fixed 1920×1080, as an Electron desktop app installed with a Setup.exe (primary), or in Chrome kiosk mode via the `START_KIOSK_*` launchers (fallback). The UI text and code comments are in **Turkish**; keep new user-facing strings and comments in Turkish. `README.md` and `CHANGELOG.md` are in **English** only (no Turkish copy); in the README, quote on-screen labels in Turkish followed by an English translation in parentheses.
 
 ## Commands
 
@@ -32,7 +32,7 @@ If `node_modules/electron/dist/electron.exe` is missing (Electron downloads its 
 
 There are no tests and no linter. `npm run typecheck` is the only check.
 
-`CHANGELOG.md` (Turkish, dated, newest first) gets an entry for every user-visible change under `[Yayınlanmamış]`; move it under the version heading when shipping. Never write the PIN there.
+`CHANGELOG.md` (English only, dated, newest first, `Added` / `Changed` / `Fixed` sections) gets an entry for every user-visible change under `[Unreleased]`; move it under the version heading when shipping. Never write the PIN there.
 
 Chrome kiosk fallback: `START_KIOSK_WINDOWS.bat` / `START_KIOSK_MAC.command` (build → `vite preview` on 127.0.0.1:4317 → Chrome `--kiosk` with a dedicated `.kiosk-profile`, relaunch loop); `STOP_KIOSK_WINDOWS.bat` stops it.
 

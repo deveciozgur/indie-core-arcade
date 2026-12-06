@@ -1,65 +1,65 @@
-# Değişiklik Günlüğü
+# Changelog
 
-Yayınlanan her sürüm GitHub Releases'te (`deveciozgur/indie-core-arcade`) yer alır ve kiosklara OTA ile ulaşır. Sürüm numarası `npm run ship` tarafından verilir. Yönetici PIN'i bu dosyada asla yazılmaz.
+Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
-## [Yayınlanmamış]
-- Dokümantasyon: `CHANGELOG.md` eklendi; `CLAUDE.md`'ye Stamp/Turbo Boost, stok `fallback`/`backup` modları, büyük ödül süre kilidi, `graceMs`, Ekonomi & Denge ve oyun içi görevli paneli dondurma kuralları işlendi.
+## [Unreleased]
+- Documentation: added `CHANGELOG.md`; documented Stamp/Turbo Boost, the `fallback`/`backup` stock modes, the big-prize time lock, `graceMs`, Economy & Balance, and the rules for freezing the game while the staff panel is open in `CLAUDE.md`.
 
 ## [1.1.16] - 2026-12-05
-### Düzeltildi
-- Oyun sırasında PIN ekranı veya yönetici paneli açıldığında oyun motoru, sayaçlar ve ses artık donuyor. Önceden oyun arkada akıyor ve oyuncu "geç kaldı" sayılıp kaybediyordu.
-- ESC artık yönetici PIN'i, çıkış PIN'i ve çıkış onayı ekranlarını kapatıyor ve yarım girilen PIN'i temizliyor.
-- Sonuç ekranının otomatik dönüş sayacı, yönetici paneli açıkken de duruyor.
+### Fixed
+- Opening the PIN screen or the admin panel during a game now freezes the game engine, timers and audio. Previously the game kept running in the background and the player could lose for pressing too late.
+- ESC now closes the admin PIN, exit PIN and exit confirmation screens and clears any partially entered PIN.
+- The result screen's auto-return timer now also pauses while the admin panel is open.
 
 ## [1.1.15] - 2026-12-03
-### Eklendi
-- Rampada kafes servis kulesi, kırmızı işaret lambası ve geri sayımda ayrılan göbek kolu.
-- Rampa kenarında sinyal lambaları (beklemede camgöbeği, geri sayımda amber, ateşte yeşil).
-- Roket üzerinde itkiyle parlayan neon şeritler; PERFECT vuruşta ve zirvede altın rengine dönüyor.
-- Yörüngede (Durak 6–8) dönen halkalı istasyon, uydular ve uzak dev gezegen silüeti.
+### Added
+- A lattice service tower on the launch pad, a red beacon light and an umbilical arm that swings away during the countdown.
+- Signal lights along the pad edge (cyan when idle, amber during the countdown, green at launch).
+- Neon strips on the rocket that glow with thrust and turn gold on a PERFECT hit and at the summit.
+- In orbit (stages 6–8): a rotating ring station, satellites and the silhouette of a distant giant planet.
 
 ## [1.1.14] - 2026-12-01
-- Kod değişikliği yok (yeniden paketleme).
+- No code changes (repackaged).
 
 ## [1.1.13] - 2026-12-01
-### Eklendi
-- Sinematik ses motoru: sub-bass motor, ateşleme darbesi, irtifa rüzgarı, kristal ödül sesleri.
-- RTX tarzı aydınlatma: ACES ton eşleme, alan derinliği, dinamik PBR yansımalar, Grafik Modu ve otomatik FPS koruması.
+### Added
+- Cinematic sound engine: sub-bass engine, ignition punch, altitude wind and crystal prize sounds.
+- RTX-style lighting: ACES tone mapping, depth of field, dynamic PBR reflections, a Graphics Mode setting and an automatic FPS guard.
 
 ## [1.1.12] - 2026-12-01
-### Eklendi
-- Etkinlik analitiği ve tek tıkla gün sonu raporu (CSV).
-- Görsel cila: atmosferik yükseliş, neon alev, PERFECT şok dalgası, cam HUD, kutlama; kritik duraklarda gerilim efektleri.
-### Düzeltildi
-- ESC menüsünden dönüşte oyun süresi artık geriye sıçramıyor.
+### Added
+- Event analytics and a one-click end-of-day report (CSV).
+- Visual polish: atmospheric ascent, neon flame, PERFECT shockwave, glass HUD and celebration effects; tension effects on the critical stages.
+### Fixed
+- Game time no longer jumps backward when resuming from the ESC menu.
 
 ## [1.1.11] - 2026-12-01
-### Eklendi
-- "Günün Pilotları": günlük liderlik tablosu ve Uçuş Skoru.
+### Added
+- "Pilots of the Day": a daily leaderboard and the Flight Score.
 
 ## [1.1.10] - 2026-12-01
-### Eklendi
-- Ekran gecikmesi kalibrasyonu ve telafisi (Admin → Genel).
-### Değişti
-- `npm run ship`: sürüm notlarında PIN maskeleniyor.
-- README yalnızca İngilizce; `CLAUDE.md` güncellendi.
+### Added
+- Screen latency calibration and compensation (Admin → General).
+### Changed
+- `npm run ship`: the PIN is masked in release notes.
+- The README is now English only; `CLAUDE.md` was updated.
 
 ## [1.1.9] - 2026-12-01
-### Değişti
-- Yönetici PIN'i kaynak kodda yalnızca SHA-256 özeti olarak tutuluyor; tek merkezi sabit, `.env` kaldırıldı.
-- README İngilizceye çevrildi.
-### Düzeltildi
-- `npm run ship`: DEP0190 uyarısı giderildi.
+### Changed
+- The admin PIN is stored in the source code only as a SHA-256 hash; it is now a single central constant, and `.env` was removed.
+- The README was translated into English.
+### Fixed
+- `npm run ship`: fixed the DEP0190 warning.
 
 ## [1.1.8] - 2026-11-30
-### Eklendi
-- Tek komutluk yayın (`npm run ship`) ve daha hızlı güncelleme denetimi.
+### Added
+- One-command releases (`npm run ship`) and faster update checks.
 
 ## [1.1.7] - 2026-11-30
-### Eklendi
-- Görevliler Alt+Tab / Win ile oyundan çıkıp geri dönebiliyor.
-### Değişti
-- Kaynak kod bu depoya taşındı (eski `indie-core-launchpad` deposu birleştirildi).
+### Added
+- Staff can leave the game with Alt+Tab / the Windows key and return to it.
+### Changed
+- The source code moved to this repository (merged from the former `indie-core-launchpad` repository).
 
 ## [1.1.1] – [1.1.6] - 2026-11-30
-- İlk yayınlar ve OTA güncelleme altyapısı denemeleri; bu depoda ayrı değişiklik kaydı yok.
+- Initial releases and trials of the OTA update infrastructure; no separate change records exist in this repository.

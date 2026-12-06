@@ -11,7 +11,7 @@ The game's interface is in Turkish; on-screen labels are quoted below in Turkish
 1. Download `IndieCore-Launchpad-Setup-<version>.exe` from the [Releases](../../releases/latest) page (or build it into the `release\` folder with `npm run build:win`), copy it to the kiosk computer and run it (on the SmartScreen warning: *More info → Run anyway*). No Node.js, terminal or browser is needed.
 2. Setup wizard: the folder can be chosen, a desktop and Start menu shortcut (**Indie Core Launchpad**) is created, and **"Indie Core Launchpad'i Şimdi Çalıştır"** (run now) is checked at the end.
 3. Double-click the desktop icon → the game opens straight in fullscreen (frameless, the screen doesn't sleep). Staff can switch to other windows with **Alt+Tab** or the **Win** key; when they return to the game, fullscreen and the keys come back on their own.
-4. **Exit:** `Ctrl + Shift + Q` → admin PIN → "Evet, Kapat" (yes, close), or Admin → Sistem → **"Uygulamadan Çık (Masaüstüne Dön)"** (exit to desktop). Alt+F4, Ctrl+W, F5, F11 and F12 don't work.
+4. **Exit:** `Ctrl + Shift + Q` → admin PIN → "Evet, Kapat" (yes, close), or Admin → Sistem (system) → **"Uygulamadan Çık (Masaüstüne Dön)"** (exit to desktop). Alt+F4, Ctrl+W, F5, F11 and F12 don't work.
 5. **Data** (stock, settings, logs): `%APPDATA%\Indie Core Launchpad`. Restarting, updating and uninstalling don't delete it. When moving from the Chrome kiosk version: in the old version Admin → Sistem → **Yedek İndir** (download backup), in the desktop app **Yedekten Geri Yükle** (restore from backup).
 6. Uninstall: Settings → Apps → Indie Core Launchpad → Uninstall.
 7. Service test: `"C:\...\Indie Core Launchpad\IndieCoreLaunchpad.exe" --selftest=C:\temp` → opens hidden, writes `selftest.json` + `selftest.png` (WebGL/GPU, fonts, exit bridge, persistent data) and closes itself.
@@ -27,7 +27,7 @@ Developer: `npm run electron:dev` (Vite + windowed Electron, DevTools open) · `
 
 ## FIELD OPERATIONS GUIDE (Event Day)
 
-This guide covers the Chrome kiosk mode, the fallback to the desktop app.
+This guide covers Chrome kiosk mode, the fallback option to the desktop app.
 
 ### Setup (once, while online)
 1. Install **Node.js LTS** and **Google Chrome** (Edge is used if Chrome is missing) on the kiosk computer.
@@ -49,8 +49,8 @@ This guide covers the Chrome kiosk mode, the fallback to the desktop app.
 - End of day: Admin → **Etkinlik Raporunu İndir (CSV)** (download the event report) at the top of the panel.
 
 ### Closing / switching computers
-- To close completely: in the game `Ctrl + Shift + X` → admin PIN → "Evet, Kapat" (or Admin → Sistem → "Uygulamadan Çık"). The browser closes, the launcher doesn't reopen it, and the local server stops. Fallback: `STOP_KIOSK_WINDOWS.bat` (Mac: Ctrl+C in Terminal).
-- Moving to a backup computer: old one → Admin → Sistem → **Yedekle** → run the script on the new computer → Admin → Sistem → **Yedekten Geri Yükle**.
+- To close completely: in the game `Ctrl + Shift + X` → admin PIN → "Evet, Kapat" (or Admin → Sistem → "Uygulamadan Çık" (exit the app)). The browser closes, the launcher doesn't reopen it, and the local server stops. Fallback: `STOP_KIOSK_WINDOWS.bat` (Mac: Ctrl+C in Terminal).
+- Moving to a backup computer: old one → Admin → Sistem → **Yedekle** → run the script on the new computer → Admin → Sistem → **Yedekten Geri Yükle** (restore from backup).
 
 ### Keyboard shortcuts
 | Key | Function |
@@ -97,7 +97,7 @@ chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 
 - **Post-processing:** `src/three/Effects.tsx`: HDR (half-float) selective neon Bloom (threshold 1.2: only the HDR flame, plasma trail, sparks, gate energy currents, shockwaves and PS5 gold lights; the HUD and "PERFECT!" are DOM text, so they never blur), depth of field focused on the rocket (cinematic only), ACES Filmic tone mapping (exposure 1.25), color grading that restores saturation, a cinematic vignette.
 - **Space dust parallax:** three point layers around the camera — a sparse, faint foreground layer (blurred by the depth of field), a mid layer and a dense far layer; they wrap vertically so they exist at every altitude, and get stronger in space.
-- **Graphics mode & Auto-FPS Guard:** Admin → Genel & Kurallar → *Grafik Modu*: **Sinematik (Ultra)** (default: depth of field, dynamic reflections, full bloom, pixel ratio 1.5) or **Standart (60 FPS)** (no depth of field, frozen reflections, lighter bloom, pixel ratio 1.0). In cinematic mode, if the frame rate stays under the threshold for 2 s in a row, the guard switches to standard for the session (the setting is unchanged; "Sinematiği yeniden dene" resets it). Threshold = min(52, 87% of the measured display refresh rate), so a 50 Hz TV doesn't trigger it. The guard doesn't measure while the admin panel, a PIN pad or the ESC menu is open (their full-screen blur costs frames). The panel shows the live mode and FPS (`src/three/quality.ts`).
+- **Graphics mode & Auto-FPS Guard:** Admin → Genel & Kurallar → *Grafik Modu* (graphics mode): **Sinematik (Ultra)** (cinematic; default: depth of field, dynamic reflections, full bloom, pixel ratio 1.5) or **Standart (60 FPS)** (standard; no depth of field, frozen reflections, lighter bloom, pixel ratio 1.0). In cinematic mode, if the frame rate stays under the threshold for 2 s in a row, the guard switches to standard for the session (the setting is unchanged; "Sinematiği yeniden dene" (retry cinematic) resets it). Threshold = min(52, 87% of the measured display refresh rate), so a 50 Hz TV doesn't trigger it. The guard doesn't measure while the admin panel, a PIN pad or the ESC menu is open (their full-screen blur costs frames). The panel shows the live mode and FPS (`src/three/quality.ts`).
 - **Atmosphere:** `src/three/sky.ts` + `World.tsx`: a sky shader and scene fog that follow altitude:
   - stages 1–3: deep blue-turquoise lower atmosphere with a warm sun glow on the horizon;
   - stages 4–6: dark purple → navy stratosphere with a red/amber sunset band; the stars start to appear;
@@ -127,7 +127,7 @@ chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 - **Hit-stop:** a 35 ms motion freeze on a hit (40 ms on a PERFECT; only the flash + ring wave continue), then the rocket shoots forward. Engine timing isn't affected.
 - **PERFECT (inner 25% of the window):** a neon cyan/magenta "PERFECT!" flash with the sub-line *MÜKEMMEL İSABET* (perfect hit), a neon double screen-edge frame with a soft glow, the 40 ms hit-stop, a two-tone shockwave at the gate (wider cyan disc + gold ring), and an extra thrust burst from the nozzle (a long plasma jet + shock rings) on top of the gold sparks.
 - **Camera shake:** light on launch, graded on hits by quality, and heavier (vertical + a little horizontal) on stages 6–8.
-- **Glass HUD:** in-game top bar, combo badge and the left "Canlı Uçuş" card are dark glass (`rgba(7, 9, 19, 0.72)`, blur, thin neon border); the top bar has an 8-segment stage meter (passed green, current pulsing cyan / gold on 7–8, failed red). Stage, combo, last hit and score values pop with a small scale spring when they change. The left badge and the prize tower keep their bright style.
+- **Glass HUD:** in-game top bar, combo badge and the left "Canlı Uçuş" (live flight) card are dark glass (`rgba(7, 9, 19, 0.72)`, blur, thin neon border); the top bar has an 8-segment stage meter (passed green, current pulsing cyan / gold on 7–8, failed red). Stage, combo, last hit and score values pop with a small scale spring when they change. The left badge and the prize tower keep their bright style.
 - **Celebration:** on any prize the result screen fires 3D fireworks (6 bursts, 12 and faster for big prizes; they stop while the ESC menu is open) and a pulsing radial glow behind the card; the champion screen gets a pulsing golden glow under its rays. Both stay under the staff PIN / hold layer.
 - **Hit quality (feedback only):** inner 25% MÜKEMMEL / perfect (gold sparks, strong camera punch) · middle HARİKA / great (green shockwave) · outer 10% KIL PAYI / SON ANDA / close call (orange).
 - **Late-press tolerance:** Admin → Genel → "Geç basma toleransı" (late-press tolerance, default 18 ms, 0 = off). It never exceeds 25% of the stage tolerance (PS5 ±12 ms → at most 3 ms), and it is never applied on stages with a stock/limit block or a win-rate intervention.
@@ -140,10 +140,10 @@ chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:5173
 ## Daily Leaderboard: "Günün Pilotları" (pilots of the day)
 
 A light competition layer on top of the game. It **never** changes prizes, stock, win rates or timing (`src/lib/leaderboard.ts`).
-- **Flight score (Uçuş Skoru):** each passed stage gives `(100 + 150 × accuracy) × stage number × combo multiplier`, where accuracy = 1 − |deviation| / visible tolerance (closer to the line center = more points) and the combo multiplier = 1 + 0.1 × (combo − 1). Reaching the summit adds +1000. The maximum is about 14,200. The live score shows in the left "Canlı Uçuş" card, the points of each hit appear under the hit text, and the score is shown on the result card, stored in the play log (`score`) and exported in the CSV (`puan`).
-- **Arcade name entry:** if the score makes today's top 5, a name screen opens before the result card (the prize and stock are already saved). Type up to 5 letters/digits (Turkish letters allowed), Backspace deletes, ENTER saves; or ←→ to pick a box and ↑↓ to change the letter, or the on-screen ▲▼ buttons and KAYDET. SPACE is ignored. After 10 s without input it saves what was typed, or **PILOT** if empty.
-- **Top 5 card:** "TOP 5 — GÜNÜN PİLOTLARI" on the attract screen and during the demo flight, to the right of the rocket.
-- **New day:** the table switches to the new day by itself at midnight. Admin → İstatistik & Log → **Liderlik Tablosunu Sıfırla (Yeni Gün)** (reset the leaderboard, new day) clears it by hand. Stored in localStorage (`ic-launchpad-leaderboard-v1`, on the desktop app under `%APPDATA%\Indie Core Launchpad`) and included in full backups.
+- **Flight score (Uçuş Skoru):** each passed stage gives `(100 + 150 × accuracy) × stage number × combo multiplier`, where accuracy = 1 − |deviation| / visible tolerance (closer to the line center = more points) and the combo multiplier = 1 + 0.1 × (combo − 1). Reaching the summit adds +1000. The maximum is about 14,200. The live score shows in the left "Canlı Uçuş" card, the points of each hit appear under the hit text, and the score is shown on the result card, stored in the play log (`score`) and exported in the CSV (as the `puan` (score) column).
+- **Arcade name entry:** if the score makes today's top 5, a name screen opens before the result card (the prize and stock are already saved). Type up to 5 letters/digits (Turkish letters allowed), Backspace deletes, ENTER saves; or ←→ to pick a box and ↑↓ to change the letter, or the on-screen ▲▼ buttons and KAYDET (save). SPACE is ignored. After 10 s without input it saves what was typed, or **PILOT** if empty.
+- **Top 5 card:** "TOP 5 — GÜNÜN PİLOTLARI" (top 5 — pilots of the day) on the attract screen and during the demo flight, to the right of the rocket.
+- **New day:** the table switches to the new day by itself at midnight. Admin → İstatistik & Log (statistics & log) → **Liderlik Tablosunu Sıfırla (Yeni Gün)** (reset the leaderboard, new day) clears it by hand. Stored in localStorage (`ic-launchpad-leaderboard-v1`, on the desktop app under `%APPDATA%\Indie Core Launchpad`) and included in full backups.
 
 ## Game Economy & Balance (Admin → Ekonomi & Denge)
 
@@ -179,12 +179,12 @@ The fonts (Fredoka + Rubik) are bundled locally with `@fontsource`, including Tu
 | `Ctrl + Shift + A` | Hidden admin panel (asks for the PIN) |
 | 5 clicks in the top-right corner within 2 s | Admin panel (touch/mouse) |
 | `Ctrl + Shift + Q` (or X) | Exit the app / kiosk (PIN + confirmation) |
-| `Ctrl + Shift + Enter` | Staff approval: +1 play credit (when "Görevli onayı" is on) |
-| `Ctrl + Shift + T` | Staff: next game gets Turbo Boost (2+ stamps; stamp mode "Görevli verir") |
+| `Ctrl + Shift + Enter` | Staff approval: +1 play credit (when "Görevli onayı" / staff approval is on) |
+| `Ctrl + Shift + T` | Staff: next game gets Turbo Boost (2+ stamps; stamp mode "Görevli verir" / given by staff) |
 | `M` | Mute / unmute instantly (status icon in the bottom-left corner) |
-| `Esc` | **Pause menu** (on every screen, including the demo flight): Oyuna Dön · Ses Aç/Kapat · Ayarlar (PIN) · Oyundan Çık (PIN). While the menu is open the game/demo freezes; Esc again to continue. In the admin panel, Esc closes the panel and returns to the menu. |
+| `Esc` | **Pause menu** (on every screen, including the demo flight): Oyuna Dön (resume) · Ses Aç/Kapat (sound on/off) · Ayarlar (settings, PIN) · Oyundan Çık (quit, PIN). While the menu is open the game/demo freezes; Esc again to continue. In the admin panel, Esc closes the panel and returns to the menu. |
 
-The admin PIN is **fixed** and is shared with staff separately; its plaintext is **not** in this repository (the repo is public). The code only keeps its SHA-256 hash (`src/lib/defaults.ts` → `ADMIN_PIN_SHA256`); the entered PIN is hashed and compared (`src/lib/pin.ts`). Every PIN point (Settings / admin panel, Oyundan Çık and `Ctrl + Shift + Q`, the champion screen's staff approval, the kiosk exit endpoint, the Electron main process) uses the same hash. The PIN pad never shows the digits (only ••••). The panel has no option to change the PIN; restoring a JSON backup and "Fabrika Ayarına Döndür" cannot change it (settings have no PIN field). `npm run ship` refuses to publish if the hash differs from the expected value. Note: the hash of a 4-digit PIN can be brute-forced, so this only hides the PIN from people reading the code — the real protection is physical access control at the kiosk.
+The admin PIN is **fixed** and is shared with staff separately; its plaintext is **not** in this repository (the repo is public). The code only keeps its SHA-256 hash (`src/lib/defaults.ts` → `ADMIN_PIN_SHA256`); the entered PIN is hashed and compared (`src/lib/pin.ts`). Every PIN point (Settings / admin panel, Oyundan Çık (quit) and `Ctrl + Shift + Q`, the champion screen's staff approval, the kiosk exit endpoint, the Electron main process) uses the same hash. The PIN pad never shows the digits (only ••••). The panel has no option to change the PIN; restoring a JSON backup and "Fabrika Ayarına Döndür" (reset to factory settings) cannot change it (settings have no PIN field). `npm run ship` refuses to publish if the hash differs from the expected value. Note: the hash of a 4-digit PIN can be brute-forced, so this only hides the PIN from people reading the code — the real protection is physical access control at the kiosk.
 
 ## Mechanics
 
