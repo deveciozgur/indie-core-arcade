@@ -14,6 +14,9 @@ Every published version is listed on GitHub Releases (`deveciozgur/indie-core-ar
 - Electron updated to 45.6.1 (patch release with Chromium security fixes); Fredoka/Rubik fonts updated to 5.3.1.
 - Build tooling: `tar` forced to 8.x through `overrides` to close a high-severity advisory in the `electron-builder` dependency chain (build machine only; nothing ships in the app).
 
+### Fixed
+- Self-test: the attract demo overlay check (`demoOverlay`) now waits up to 10 s for the demo flight to start instead of checking once, so it no longer reports a false failure on machines where the scene loads slowly.
+
 ## [1.1.16] - 2026-12-05
 ### Fixed
 - Opening the PIN screen or the admin panel during a game now freezes the game engine, timers and audio. Previously the game kept running in the background and the player could lose for pressing too late.

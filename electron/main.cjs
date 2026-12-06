@@ -320,13 +320,19 @@ async function runSelfTest() {
         const prev = localStorage.getItem('ic-launchpad-selftest');
         localStorage.setItem('ic-launchpad-selftest', new Date().toISOString());
         const wrongPin = await window.kioskApp.quit('0000');
+        // demo uçuşu bekleme ekranına girildikten 3 sn sonra başlar; yavaş makinede tek seferlik kontrol erken kalabilir → 10 sn'ye kadar yokla
+        let demoOverlay = false;
+        for (let i = 0; i < 40 && !demoOverlay; i++) {
+          demoOverlay = document.body.innerText.includes('TUŞUNA BAS');
+          if (!demoOverlay) await new Promise((r) => setTimeout(r, 250));
+        }
         return {
           url: location.href.slice(0, 60),
           webgl2: !!c,
           gpu: dbg ? c.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null,
           canvases: document.querySelectorAll('canvas').length,
           fontsOk: document.fonts.check('700 40px Fredoka'),
-          demoOverlay: document.body.innerText.includes('TUŞUNA BAS'),
+          demoOverlay,
           badge: document.body.innerText.includes('LAUNCH ZONE'),
           bridge: !!window.kioskApp && window.kioskApp.isDesktop === true,
           // sayfa ana süreç tarafından "uygulama" olarak tanınıyor mu (appUrlOk): değilse PIN'li çıkış da çalışmaz
