@@ -34,6 +34,6 @@ export default defineConfig(() => {
       watch: { ignored: ['**/.kiosk-profile/**', '**/.kiosk-exit', '**/.kiosk-server.log'] },
     },
     build: { chunkSizeWarningLimit: 2500 },
-    optimizeDeps: { include: ['three', '@react-three/fiber', '@react-three/drei', '@react-three/postprocessing', 'postprocessing', 'framer-motion'] },
+    optimizeDeps: { include: ['three', '@react-three/fiber', '@react-three/postprocessing', 'postprocessing', 'framer-motion'] },
   };
 });

@@ -220,7 +220,7 @@ export function Fx() {
   useEffect(() => {
     // renkli havuzlar (fire/ring/konfeti) siyah başlar; duman ve kıvılcım malzeme rengini kullanır
     // (instanceColor oluşturulmaz → çarpan siyah olmaz)
-    const refs: [RefObject<THREE.InstancedMesh>, number, boolean][] = [
+    const refs: [RefObject<THREE.InstancedMesh | null>, number, boolean][] = [
       [fireRef, P.fire.n, true],
       [ringRef, P.ring.n, true],
       [smokeRef, P.smoke.n, false],
