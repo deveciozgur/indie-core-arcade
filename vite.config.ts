@@ -2,8 +2,8 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
-import { kioskExitPlugin } from './kiosk-exit-plugin';
-import { ADMIN_PIN_SHA256 } from './src/lib/defaults';
+import { kioskExitPlugin } from './kiosk-exit-plugin.ts';
+import { ADMIN_PIN_SHA256 } from './src/lib/defaults.ts';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
