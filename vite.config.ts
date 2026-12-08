@@ -2,8 +2,8 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
-import { kioskExitPlugin } from './kiosk-exit-plugin';
-import { ADMIN_PIN_SHA256 } from './src/lib/defaults';
+import { kioskExitPlugin } from './kiosk-exit-plugin.ts';
+import { ADMIN_PIN_SHA256 } from './src/lib/defaults.ts';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
@@ -34,6 +34,6 @@ export default defineConfig(() => {
       watch: { ignored: ['**/.kiosk-profile/**', '**/.kiosk-exit', '**/.kiosk-server.log'] },
     },
     build: { chunkSizeWarningLimit: 2500 },
-    optimizeDeps: { include: ['three', '@react-three/fiber', '@react-three/drei', '@react-three/postprocessing', 'postprocessing', 'framer-motion'] },
+    optimizeDeps: { include: ['three', '@react-three/fiber', '@react-three/postprocessing', 'postprocessing', 'framer-motion'] },
   };
 });

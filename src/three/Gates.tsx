@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { sceneBus } from '../game/bus';
 import type { Settings } from '../lib/types';
@@ -28,6 +27,75 @@ const C = {
   eBolt: new THREE.Color(2.2, 3.8, 4.2),
   eCyan: new THREE.Color(0.4, 3.4, 4.2),
 };
+
+// etiket konumu için ortak geçici vektörler (kare döngüsünde nesne üretimi yok)
+const LV = { obj: new THREE.Vector3(), cam: new THREE.Vector3(), dir: new THREE.Vector3() };
+
+/**
+ * Durak etiketi: tuvalin üstünde düz bir DOM öğesi; her karede kapının ekran konumuna taşınır.
+ * drei <Html> yerine kullanılır: o her etiket için ayrı bir React kökü açıp kapatıyordu
+ * (React 19'da "synchronously unmount a root" hatası). Burada React kökü yok, DOM elle kurulur.
+ */
+function GateLabel({ position, text, gold, soldOut, playing }: { position: [number, number, number]; text: string; gold: boolean; soldOut: boolean; playing: boolean }) {
+  const group = useRef<THREE.Group>(null);
+  const { gl, camera, size, events } = useThree();
+  const target = (events.connected as HTMLElement | undefined) ?? gl.domElement.parentElement;
+  const [dom] = useState(() => {
+    const el = document.createElement('div');
+    el.style.cssText = 'position:absolute;top:0;left:0;z-index:0;transform-origin:0 0;';
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute;transform:translate3d(-50%,-50%,0);pointer-events:none;transition:opacity .3s;';
+    const pill = document.createElement('div');
+    pill.className = 'whitespace-nowrap rounded-full px-3 py-1 font-display text-[20px] font-bold';
+    pill.style.color = '#1e1b4b';
+    pill.style.boxShadow = '0 4px 0 rgba(30,27,75,.25)';
+    const label = document.createElement('span');
+    const badge = document.createElement('span');
+    badge.className = 'ml-2 rounded-full bg-coral px-2 text-[14px] text-white';
+    badge.textContent = 'TÜKENDİ';
+    pill.append(label, badge);
+    box.append(pill);
+    el.append(box);
+    // x/y ilk karede mutlaka güncellensin diye ekran dışı bir değerle başlar (NaN karşılaştırması hep false döner)
+    return { el, box, pill, label, badge, x: -1e9, y: -1e9, shown: true };
+  });
+
+  useLayoutEffect(() => {
+    if (!target) return;
+    target.appendChild(dom.el);
+    return () => dom.el.remove();
+  }, [target, dom]);
+
+  useLayoutEffect(() => {
+    dom.label.textContent = text;
+    dom.pill.style.background = gold ? '#ffd32a' : '#ffffff';
+    dom.badge.style.display = soldOut ? '' : 'none';
+    dom.box.style.opacity = playing ? '1' : '0';
+  }, [dom, text, gold, soldOut, playing]);
+
+  useFrame(() => {
+    const g = group.current;
+    if (!g) return;
+    g.updateWorldMatrix(true, false);
+    const obj = LV.obj.setFromMatrixPosition(g.matrixWorld);
+    // kameranın arkasındaysa gizle (drei Html ile aynı kural)
+    const behind = LV.cam.setFromMatrixPosition(camera.matrixWorld).subVectors(obj, LV.cam).angleTo(camera.getWorldDirection(LV.dir)) > Math.PI / 2;
+    if (behind === dom.shown) {
+      dom.shown = !behind;
+      dom.el.style.display = behind ? 'none' : 'block';
+    }
+    obj.project(camera);
+    const x = (obj.x + 1) * size.width * 0.5;
+    const y = (1 - obj.y) * size.height * 0.5;
+    if (Math.abs(x - dom.x) > 0.001 || Math.abs(y - dom.y) > 0.001) {
+      dom.x = x;
+      dom.y = y;
+      dom.el.style.transform = `translate3d(${x}px,${y}px,0)`;
+    }
+  });
+
+  return <group ref={group} position={position} />;
+}
 
 /** Kapı üzerinde akan enerji şeritleri (GLSL): torus uv.x boyunca kayan, keskin uçlu ışık paketleri */
 function energyMaterial(dir: number) {
@@ -307,12 +375,7 @@ export function Gates({ settings, playing }: { settings: Settings; playing: bool
           >
             <torusGeometry args={[R, 0.22, 12, 48]} />
           </mesh>
-          <Html position={[-R - 0.35, 0.05, 0]} center zIndexRange={[0, 0]} style={{ pointerEvents: 'none', opacity: playing ? 1 : 0, transition: 'opacity .3s' }}>
-            <div className="whitespace-nowrap rounded-full px-3 py-1 font-display text-[20px] font-bold" style={{ background: i >= 6 ? '#ffd32a' : '#ffffff', color: '#1e1b4b', boxShadow: '0 4px 0 rgba(30,27,75,.25)' }}>
-              {i === n - 1 ? '👑 ZİRVE' : `DURAK ${i + 1}`}
-              {st.stock <= 0 && <span className="ml-2 rounded-full bg-coral px-2 text-[14px] text-white">TÜKENDİ</span>}
-            </div>
-          </Html>
+          <GateLabel position={[-R - 0.35, 0.05, 0]} text={i === n - 1 ? '👑 ZİRVE' : `DURAK ${i + 1}`} gold={i >= 6} soldOut={st.stock <= 0} playing={playing} />
         </group>
       ))}
 
