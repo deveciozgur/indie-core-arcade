@@ -11,7 +11,7 @@ Every published version is listed on GitHub Releases (`deveciozgur/indie-core-ar
 
 ### Changed
 - Desktop app: only pages from the app's own `dist` folder are trusted (navigation and IPC), instead of any local `file://` page; the version/update-status bridge calls now check the sender too. The self-test reports this as `trustedBridge`.
-- Electron updated to 45.6.1 (patch release with Chromium security fixes); Fredoka/Rubik fonts updated to 5.3.1.
+- Electron pinned to exactly 45.5.0 (the version v1.1.16 shipped with): Windows Defender quarantines the `ffmpeg.dll` of 45.6.1 as `Trojan:Win32/Posilod.EB!cl` although it matches Electron's official checksum, so 45.6.1 can't be packaged and would be removed on the kiosks. Fredoka/Rubik fonts updated to 5.3.1.
 - Build tooling: `tar` forced to 8.x through `overrides` to close a high-severity advisory in the `electron-builder` dependency chain (build machine only; nothing ships in the app).
 - Documentation: added `CHANGELOG.md`; documented Stamp/Turbo Boost, the `fallback`/`backup` stock modes, the big-prize time lock, `graceMs`, Economy & Balance, and the rules for freezing the game while the staff panel is open in `CLAUDE.md`.
 
