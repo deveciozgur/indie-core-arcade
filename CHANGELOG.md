@@ -3,6 +3,9 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Changed
+- Major dependency upgrades: React 19, @react-three/fiber 9, @react-three/postprocessing 3, three 0.187, framer-motion 15, Vite 8, @vitejs/plugin-react 6, TypeScript 7. Electron stays pinned at 45.5.0.
+- The stage labels next to the gates ("DURAK n" (stage n), "👑 ZİRVE" (summit), "TÜKENDİ" (sold out)) are now plain DOM elements positioned every frame instead of `@react-three/drei`'s `<Html>`, which React 19 reported as an error; `@react-three/drei` was removed. Their look and placement are unchanged.
 
 ## [1.1.17] - 2026-12-08
 ### Added

@@ -42,7 +42,7 @@ Desktop app logs: `%APPDATA%\Indie Core Launchpad\app.log` (launch, crashes, PIN
 
 ## Stack
 
-React 18 + TypeScript + Vite 6, Tailwind v4 (via `@tailwindcss/vite`; theme tokens such as `neon-*` and `space-*` are defined in `src/index.css` `@theme`, and there is no tailwind config file), framer-motion for screen transitions, the 3D scene in three.js via @react-three/fiber + drei + postprocessing, and self-hosted Fredoka/Rubik fonts (@fontsource). There is no backend.
+React 19 + TypeScript 7 + Vite 8 (Rolldown; `vite.config.ts` imports use explicit `.ts` extensions for the native config loader), Tailwind v4 (via `@tailwindcss/vite`; theme tokens such as `neon-*` and `space-*` are defined in `src/index.css` `@theme`, and there is no tailwind config file), framer-motion 15 for screen transitions, the 3D scene in three.js r187 via @react-three/fiber 9 + @react-three/postprocessing 3 (`postprocessing` 6.x supports three < 0.188, check before bumping three), and self-hosted Fredoka/Rubik fonts (@fontsource). There is no backend. drei is not used: the gate labels are `GateLabel` in `Gates.tsx` (plain DOM pills moved to the projected gate position in `useFrame`; drei `<Html>` mounts a React root per label and React 19 reports its synchronous unmount as an error).
 
 ## Architecture
 
