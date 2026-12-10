@@ -3,6 +3,14 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Fixed
+- Desktop app: development mode (remote page, DevTools, kiosk bridge) is only enabled when the app is not packaged, so `ELECTRON_DEV_URL` is ignored on installed kiosks.
+- Desktop app: `ICLP_UPDATE_URL` only redirects the update source during the self-test (`--selftest`); in normal use it is ignored, so updates cannot be installed from an unsigned generic source through an environment variable.
+- Desktop app: if a frozen window starts responding again, the pending reload is cancelled instead of reloading the page anyway.
+- Desktop app: after repeated page or GPU crashes, the reload delay grows (1.5 s → 3 → 6 → … up to 60 s, reset after 2 minutes without a crash) instead of looping every 1.5 s; only one reload waits at a time.
+- Self-test: the folder path is everything after the first `=` in `--selftest=<folder>`, so paths containing `=` are no longer cut off.
+- Desktop app: the admin PIN hash can only come from an environment variable in development (not packaged and `ELECTRON_DEV_URL` set); on an installed app with a damaged `admin-pin.json`, PIN exit stays refused instead of accepting a PIN from the environment.
+- Desktop app (development): the dev server page is trusted by comparing URL origins instead of a string prefix, so addresses like `http://localhost:5173.evil.com` are not treated as the app.
 
 ## [1.1.18] - 2026-12-08
 ### Changed

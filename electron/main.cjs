@@ -28,8 +28,9 @@ function readAdminPinHash() {
   } catch {
     /* geliştirme modunda dist yok */
   }
-  // yalnızca geliştirme modunda (electron:dev); paketlenmiş uygulamada ortam değişkeni PIN'i değiştiremez
-  const env = process.env.ELECTRON_DEV_URL ? (process.env.ICLP_ADMIN_PIN_SHA256 ?? '') : '';
+  // yalnızca geliştirme modunda (electron:dev); paketlenmiş (kurulu) uygulamada admin-pin.json bozuk olsa bile ortam
+  // değişkeni PIN atayamaz (isDev henüz tanımlı değil, aynı koşul burada açıkça yazılır)
+  const env = !app.isPackaged && process.env.ELECTRON_DEV_URL ? (process.env.ICLP_ADMIN_PIN_SHA256 ?? '') : '';
   return isSha256(env) ? env : '';
 }
 const ADMIN_PIN_HASH = readAdminPinHash();
@@ -56,11 +57,14 @@ function pinAttempt(pin) {
   return false;
 }
 const DEV_URL = process.env.ELECTRON_DEV_URL || '';
-const isDev = !!DEV_URL;
+// paketlenmiş (kurulu) uygulamada ELECTRON_DEV_URL yok sayılır: uzak sayfa, DevTools ve kioskApp köprüsü açılamaz
+const isDev = !app.isPackaged && !!DEV_URL;
 // Servis testi: `IndieCoreLaunchpad.exe --selftest=<klasör>` → gizli pencerede açılır, WebGL / demo / çıkış köprüsü /
 // kalıcı veri kontrol edilir, sonuç (selftest.json + selftest.png) klasöre yazılır ve uygulama PIN'li çıkışla kapanır.
 const selfTestArg = process.argv.find((a) => a.startsWith('--selftest'));
-const selfTestDir = selfTestArg ? selfTestArg.split('=')[1] || app.getPath('temp') : null;
+// klasör yolu ilk '=' sonrasının tamamıdır ('=' içeren yollar kırpılmasın)
+const selfTestEq = selfTestArg ? selfTestArg.indexOf('=') : -1;
+const selfTestDir = selfTestArg ? (selfTestEq >= 0 ? selfTestArg.slice(selfTestEq + 1) : '') || app.getPath('temp') : null;
 // geliştirmede de kiosk denemek için: ELECTRON_KIOSK=1
 const kiosk = !selfTestDir && (!isDev || process.env.ELECTRON_KIOSK === '1');
 
@@ -150,8 +154,9 @@ function setupUpdater() {
   // önbellek yok: "Güncellemeleri Denetle" her zaman GitHub'daki güncel latest.yml / sürüm akışını çeker
   autoUpdater.requestHeaders = { 'Cache-Control': 'no-cache', Pragma: 'no-cache' };
   autoUpdater.logger = { info: (m) => updateLog(`info ${m}`), warn: (m) => updateLog(`warn ${m}`), error: (m) => updateLog(`error ${m}`), debug: () => {} };
-  // servis / test: güncelleme kaynağını geçici olarak başka bir sunucuya yönlendir (örn. yerel ağdaki dosya sunucusu)
-  if (process.env.ICLP_UPDATE_URL) autoUpdater.setFeedURL({ provider: 'generic', url: process.env.ICLP_UPDATE_URL });
+  // servis testi (--selftest): güncelleme kaynağını geçici olarak başka bir sunucuya yönlendir (örn. yerel ağdaki dosya
+  // sunucusu). Normal kullanımda yok sayılır: ortam değişkeniyle imzasız generic kaynaktan güncelleme kurulamaz.
+  if (selfTestDir && process.env.ICLP_UPDATE_URL) autoUpdater.setFeedURL({ provider: 'generic', url: process.env.ICLP_UPDATE_URL });
 
   autoUpdater.on('checking-for-update', () => setUpdateStatus({ state: 'checking' }));
   autoUpdater.on('update-available', (i) => setUpdateStatus({ state: 'available', version: i?.version, percent: 0 }));
@@ -185,7 +190,14 @@ function installUpdateNow() {
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
 const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 function appUrlOk(url) {
-  if (isDev) return url.startsWith(DEV_URL);
+  if (isDev) {
+    // önek değil köken karşılaştırılır: 'http://localhost:5173.evil.com' gibi adresler uygulama sayılmaz
+    try {
+      return new URL(url).origin === new URL(DEV_URL).origin;
+    } catch {
+      return false;
+    }
+  }
   if (!url.startsWith('file://')) return false;
   try {
     const p = path.resolve(fileURLToPath(url));
@@ -299,11 +311,24 @@ function createWindow() {
   // çökme kurtarma: sayfa çökerse / donarsa kendini yeniden yükler (veriler localStorage'da güvende)
   win.webContents.on('render-process-gone', (_e, d) => {
     appLog(`sayfa süreci bitti: ${d?.reason} (${d?.exitCode})`);
-    setTimeout(() => win && !win.isDestroyed() && load(), 1500);
+    scheduleCrashReload('sayfa');
   });
+  /** @type {NodeJS.Timeout | null} */
+  let unresponsiveTimer = null;
   win.on('unresponsive', () => {
     appLog('pencere yanıt vermiyor');
-    setTimeout(() => win && !win.isDestroyed() && win.webContents.reload(), 8000);
+    if (unresponsiveTimer) clearTimeout(unresponsiveTimer);
+    unresponsiveTimer = setTimeout(() => {
+      unresponsiveTimer = null;
+      if (win && !win.isDestroyed()) win.webContents.reload();
+    }, 8000);
+  });
+  // pencere kendiliğinden toparlanırsa bekleyen yeniden yüklemeyi iptal et
+  win.on('responsive', () => {
+    if (!unresponsiveTimer) return;
+    clearTimeout(unresponsiveTimer);
+    unresponsiveTimer = null;
+    appLog('pencere yeniden yanıt veriyor; yeniden yükleme iptal edildi');
   });
 
   load();
@@ -388,6 +413,23 @@ async function runSelfTest() {
   setTimeout(() => app.exit(3), 5000); // emniyet: kapanmazsa
 }
 
+// Çökme sonrası yeniden yükleme: sürekli çökmede sonsuz 1,5 sn döngüsü olmasın diye artan bekleme
+// (1,5 sn → 3 → 6 → … en fazla 60 sn). 2 dk çökmesiz geçerse sayaç sıfırlanır. Aynı anda tek zamanlayıcı bekler.
+const crashReload = { count: 0, lastCrash: 0, timer: /** @type {NodeJS.Timeout | null} */ (null) };
+function scheduleCrashReload(source) {
+  const now = Date.now();
+  if (now - crashReload.lastCrash > 2 * 60_000) crashReload.count = 0;
+  crashReload.lastCrash = now;
+  crashReload.count++;
+  if (crashReload.timer) return; // zaten bir yeniden yükleme bekliyor (sayfa + GPU aynı anda düşebilir)
+  const delay = Math.min(60_000, 1500 * 2 ** (crashReload.count - 1));
+  appLog(`çökme #${crashReload.count} (${source}) → ${delay / 1000} sn sonra yeniden yükleniyor`);
+  crashReload.timer = setTimeout(() => {
+    crashReload.timer = null;
+    if (win && !win.isDestroyed()) load();
+  }, delay);
+}
+
 function load() {
   if (isDev) win.loadURL(DEV_URL);
   else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
@@ -424,7 +466,7 @@ app.on('second-instance', () => {
 // GPU süreci çökerse sahneyi yeniden kur
 app.on('child-process-gone', (_e, details) => {
   appLog(`alt süreç bitti: ${details.type} ${details.reason} (${details.exitCode})`);
-  if (details.type === 'GPU' && win && !win.isDestroyed()) setTimeout(() => load(), 1500);
+  if (details.type === 'GPU') scheduleCrashReload('GPU');
 });
 
 app.whenReady().then(() => {
