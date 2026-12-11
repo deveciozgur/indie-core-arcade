@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, vi } from 'vitest';
+import { acknowledgeStorageFault } from '../lib/store';
 
-/** Testler için bellek içi localStorage (jsdom gerekmez). `failWrites` ile kota dolu durumu taklit edilir. */
+/**
+ * Testler için bellek içi localStorage (jsdom gerekmez). `failWrites` ile kota dolu durumu,
+ * `failKeys` ile yalnızca belirli anahtarların yazılamadığı kısmi kota dolumu taklit edilir.
+ */
 export class MemoryStorage implements Storage {
   private map = new Map<string, string>();
   failWrites = false;
+  failKeys = new Set<string>();
   get length() {
     return this.map.size;
   }
@@ -20,7 +25,7 @@ export class MemoryStorage implements Storage {
     this.map.delete(key);
   }
   setItem(key: string, value: string) {
-    if (this.failWrites) throw new DOMException('quota', 'QuotaExceededError');
+    if (this.failWrites || this.failKeys.has(key)) throw new DOMException('quota', 'QuotaExceededError');
     this.map.set(key, String(value));
   }
 }
@@ -31,6 +36,8 @@ vi.stubGlobal('localStorage', storage);
 beforeEach(() => {
   storage.clear();
   storage.failWrites = false;
+  storage.failKeys.clear();
+  acknowledgeStorageFault(); // modül düzeyindeki kayıt arızası testler arasında taşınmasın (depolama boş → temizlenir)
 });
 
 afterEach(() => {

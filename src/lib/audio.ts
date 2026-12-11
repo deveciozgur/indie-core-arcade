@@ -75,15 +75,48 @@ class AudioEngine {
   // ------------------------------------------------------------------ kurulum
   /** Kullanıcının ilk tuş/tık etkileşiminde çağrılır (tarayıcı autoplay koruması) */
   unlock() {
-    if (!this.ctx) this.build();
-    if (this.ctx && this.ctx.state !== 'running') void this.ctx.resume();
+    // ses kurulamasa bile ASLA hata fırlatmaz: App'in tuş dinleyicisi bunu ilk satırda çağırır,
+    // bir istisna SPACE / ESC / Ctrl+Shift+A dahil tüm tuşları kilitlerdi (oyun sessiz ama oynanabilir kalır)
+    try {
+      if (!this.ctx) {
+        // ses aygıtı yoksa her tuşta yeniden denenmez; 30 sn sonra (örn. hoparlör takılınca) tekrar denenir
+        if (performance.now() - this.failedAt < 30_000) return;
+        this.build();
+      }
+      if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    } catch (e) {
+      console.error('Ses açılamadı', e);
+    }
+  }
+
+  /** Son başarısız ses kurulumu (performance.now); hiç başarısız olmadıysa -Infinity */
+  private failedAt = -Infinity;
+
+  private build() {
+    try {
+      this.buildGraph();
+    } catch (e) {
+      // yarım kurulan grafik bırakılır: ctx/sfx null kalınca tüm ses çağrıları sessizce atlanır
+      console.error('Ses sistemi kurulamadı (ses aygıtı yok olabilir); oyun sessiz devam eder', e);
+      this.failedAt = performance.now();
+      const ctx = this.ctx;
+      this.ctx = null;
+      this.sfx = null;
+      this.masterVol = null;
+      this.muteGain = null;
+      try {
+        void ctx?.close().catch(() => {});
+      } catch {
+        /* yoksay */
+      }
+    }
   }
 
   get ready() {
     return !!this.ctx && this.ctx.state === 'running';
   }
 
-  private build() {
+  private buildGraph() {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new Ctx({ latencyHint: 'interactive' });
     this.ctx = ctx;

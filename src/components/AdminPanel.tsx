@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } fr
 import { resetLeaderboard, subscribeLeaderboard, todayTop, type LeaderEntry } from '../lib/leaderboard';
 import { audio } from '../lib/audio';
 import { DEFAULT_STAGES } from '../lib/defaults';
-import { clearLogs, downloadFullBackup, exportCSV, exportJSON, getStorageError, isPrizeAvailable, parseFullBackup, restoreFullBackup, storageUsage, subscribeStorage, winsSince } from '../lib/store';
+import { acknowledgeStorageFault, clearLogs, downloadFullBackup, exportCSV, exportJSON, getStorageError, getStorageFault, hasPendingWrite, isPrizeAvailable, parseFullBackup, recoverPendingWrite, restoreFullBackup, storageUsage, subscribeStorage, winsSince } from '../lib/store';
 import type { PlayLog, Settings, StageConfig } from '../lib/types';
 import { MAX_INPUT_OFFSET } from '../game/engine';
 import { quality, resetGuard, useCinematic } from '../three/quality';
@@ -682,11 +682,41 @@ function LeaderboardAdmin() {
   );
 }
 
-/** Depolama sorunu varsa panelin en üstünde kırmızı uyarı */
+/** Depolama sorunu varsa panelin en üstünde kırmızı uyarı; kalıcı kayıt arızasında Tekrar Dene / Uyarıyı Kapat */
 function StorageWarning() {
   const err = useSyncExternalStore(subscribeStorage, getStorageError);
-  if (!err) return null;
-  return <div className="bg-neon-red px-8 py-2 text-[16px] font-bold text-white">⚠ {err}</div>;
+  const fault = useSyncExternalStore(subscribeStorage, getStorageFault);
+  const [note, setNote] = useState('');
+  if (!err && !fault) return null;
+  const pending = !!fault && hasPendingWrite();
+  return (
+    <div className="bg-neon-red px-8 py-2 text-[16px] font-bold text-white">
+      {fault && (
+        <div className="flex flex-wrap items-center gap-3">
+          <span>⚠ {fault}</span>
+          {pending ? (
+            <button
+              onClick={() => setNote(recoverPendingWrite() ? 'Kayıt tamamlandı, oyun yeniden açıldı.' : 'Hâlâ yazılamıyor: önce yedek alıp logları temizleyin.')}
+              className="rounded-lg border-2 border-white px-3 py-1 hover:bg-white/15"
+            >
+              Kaydı Tekrar Dene
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                if (confirm('Yarım kalan oyun kaydı kurtarılamadı (o oyun logda yok). Uyarı kapatılıp oyun yeniden açılsın mı?')) acknowledgeStorageFault();
+              }}
+              className="rounded-lg border-2 border-white px-3 py-1 hover:bg-white/15"
+            >
+              Uyarıyı Kapat
+            </button>
+          )}
+          {note && <span className="font-normal">{note}</span>}
+        </div>
+      )}
+      {err && <div>⚠ {err}</div>}
+    </div>
+  );
 }
 
 /** Tam yedek (ayarlar + PIN + stok + loglar + haklar) indir / geri yükle — yedek bilgisayara 5 sn'de geçiş */

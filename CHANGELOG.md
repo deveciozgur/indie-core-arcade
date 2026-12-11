@@ -15,6 +15,9 @@ Every published version is listed on GitHub Releases (`deveciozgur/indie-core-ar
 - Self-test: the update wait also stops on the `disabled` state, so the self-test no longer waits 90 s for nothing when updates are turned off.
 - Desktop app: all permission requests and checks (camera, microphone, notifications, location, …) are denied; only fullscreen is allowed for the admin "Tam Ekranı Aç / Kapat" button.
 - Desktop app: server redirects (`will-redirect`) to untrusted pages are blocked like normal navigation.
+- Game records when storage is nearly full: if a game's log or stock could not be saved, the half-finished record is kept and finished later instead of being dropped, and the warning no longer disappears after the next successful save. Previously the stock went down while the game was missing from the log, so the daily/hourly limits and the big-prize time lock silently stopped working. New games are stopped and a red "KAYIT HATASI" (record error) banner asks for staff until the record is completed; Admin shows "Kaydı Tekrar Dene" (retry the record), and clearing the logs completes it automatically.
+- Restoring a backup that cannot be written (storage full) now shows an error instead of "Yedek yüklendi" (backup loaded), and a half-finished game record from before the restore can no longer overwrite the restored settings.
+- If the sound system cannot start (for example no audio device), the game keeps working without sound. Previously every key press failed, including SPACE, ESC and Ctrl+Shift+A.
 
 ## [1.1.18] - 2026-12-08
 ### Changed

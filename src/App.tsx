@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AdminPanel } from './components/AdminPanel';
 import { AttractScreen } from './components/AttractScreen';
@@ -23,7 +23,7 @@ import { buildRuntime, settleResult } from './game/runtime';
 import { audio } from './lib/audio';
 import { Scene3D } from './three/Scene3D';
 import { setGraphicsMode, setGuardSuspended } from './three/quality';
-import { commitGame, loadLogs, loadSettings, resetSettings, saveSettings } from './lib/store';
+import { commitGame, getStorageFault, loadLogs, loadSettings, resetSettings, saveSettings, subscribeStorage } from './lib/store';
 import { addEntry, qualifyingRank } from './lib/leaderboard';
 import { InitialsEntry } from './components/InitialsEntry';
 import type { PlayLog, PlayerInfo, Settings } from './lib/types';
@@ -52,6 +52,10 @@ export default function App() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [credits, setCredits] = useState<number>(() => Number(localStorage.getItem(CREDITS_KEY)) || 0);
   const [gameKey, setGameKey] = useState(0);
+  // kalıcı kayıt arızası (oyun logu / stok yazılamadı): yeni oyun başlatılmaz, görevli uyarısı gösterilir
+  const storageFault = useSyncExternalStore(subscribeStorage, getStorageFault);
+  const faultRef = useRef(storageFault);
+  faultRef.current = storageFault;
   // bekleme ekranı otomatik demo uçuşu sahnede mi
   const [demoOn, setDemoOn] = useState(false);
   // ESC duraklatma menüsü (tüm ekranlarda). Menüden açılan yönetici/çıkış akışları sürerken de duraklatma korunur.
@@ -83,9 +87,17 @@ export default function App() {
   useEffect(() => setGuardSuspended(admin !== 'closed' || paused), [admin, paused]);
   // bekleme modu dikkat çekici ses: yalnızca bekleme ekranında ve ayar açıkken
   useEffect(() => audio.setAttract(screen === 'attract' && settings.attractSound), [screen, settings.attractSound]);
-  useEffect(() => localStorage.setItem(CREDITS_KEY, String(credits)), [credits]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(CREDITS_KEY, String(credits));
+    } catch {
+      /* depolama dolu: hak sayısı bellekte sürer (hata ekranı / yeniden yükleme döngüsü olmasın) */
+    }
+  }, [credits]);
 
   const startGame = useCallback((p: PlayerInfo | null, withTurbo = false) => {
+    // kayıt arızası sürerken oyun yok: limitler ve büyük ödül kilidi loglardan hesaplanır, kayıtsız ödül verilmesin
+    if (faultRef.current) return;
     const s = settingsRef.current;
     if (s.requireApproval) setCredits((c) => Math.max(0, c - 1));
     const t = s.stampMode !== 'off' && withTurbo;
@@ -257,6 +269,7 @@ export default function App() {
         if (performance.now() - screenAt.current < 1500) return; // geçiş kilidi
         const s = settingsRef.current;
         if (s.requireApproval && credits <= 0) return;
+        if (faultRef.current) return; // kayıt arızası: görevli müdahalesi gerekli (üstte uyarı bandı)
         // sıfır gecikmeli devralma: demo uçuşu bu tuş vuruşunda sahneden silinir, roket rampaya döner
         demoFlight.stop();
         audio.uiBlip();
@@ -392,6 +405,13 @@ export default function App() {
       {/* ekran kenarı enerji darbesi */}
       <EdgeFlash />
 
+      {/* kayıt arızası: oyun durdu, görevli çağrılır (Admin panelinde ayrıntı ve Tekrar Dene) */}
+      {storageFault && admin !== 'open' && (
+        <div className="absolute left-0 right-0 top-0 z-30 bg-neon-red px-10 py-4 text-center font-display text-[30px] font-bold text-white shadow-[0_8px_30px_rgba(0,0,0,0.5)]">
+          ⚠ KAYIT HATASI · Oyun geçici olarak durduruldu · Lütfen görevliyi çağırın
+        </div>
+      )}
+
       {/* ses durumu (M ile aç/kapat) */}
       <SoundBadge />
 
@@ -405,7 +425,7 @@ export default function App() {
           logs={logs}
           credits={credits}
           onChange={updateSettings}
-          onLogsCleared={() => setLogs([])}
+          onLogsCleared={() => setLogs(loadLogs())}
           onResetAll={() => setSettings(resetSettings())}
           onGrantCredit={(n) => setCredits((c) => c + n)}
           onClose={() => setAdmin('closed')}

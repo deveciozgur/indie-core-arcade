@@ -3,9 +3,13 @@ import { storage } from '../test/setup';
 import { fairSettings, makeLog } from '../test/fixtures';
 import { BRANDING_VERSION, DEFAULT_SETTINGS } from './defaults';
 import {
+  acknowledgeStorageFault,
   appendLog,
+  clearLogs,
   commitGame,
   getStorageError,
+  getStorageFault,
+  hasPendingWrite,
   loadLogs,
   loadSettings,
   parseFullBackup,
@@ -119,6 +123,76 @@ describe('loglar ve çökme-güvenli kayıt', () => {
   });
 });
 
+describe('kısmi kota dolumu: oyun kaydı eksik yazılırsa', () => {
+  it('log yazılamaz, stok yazılırsa: arıza kalıcıdır, bekleyen kayıtta yalnızca log kalır', () => {
+    storage.failKeys.add(LOGS_KEY);
+    const s = fairSettings({}, { 4: { stock: 9 } });
+    expect(commitGame(makeLog({ id: 'k1', prizeStage: 4 }), s)).toBe(false);
+    expect(loadSettings().stages[3].stock).toBe(9); // fiziksel stok düşüşü kayıtlı
+    expect(loadLogs()).toHaveLength(0);
+    expect(getStorageFault()).toMatch(/OYUN KAYDI YAZILAMADI/);
+    const pending = JSON.parse(storage.getItem(PENDING_KEY)!);
+    expect(pending.log.id).toBe('k1');
+    expect(pending.settings).toBeNull();
+    // sonraki başarılı ayar yazımı arızayı SİLMEZ (eski davranış: uyarı sessizce kayboluyordu)
+    saveSettings(s);
+    expect(getStorageFault()).not.toBeNull();
+    expect(acknowledgeStorageFault()).toBe(false); // bekleyen kayıt varken kapatılamaz
+  });
+
+  it('yer açılınca kurtarma logu tamamlar ve arızayı kaldırır', () => {
+    storage.failKeys.add(LOGS_KEY);
+    commitGame(makeLog({ id: 'k2', prizeStage: 7 }), fairSettings());
+    storage.failKeys.clear();
+    expect(recoverPendingWrite()).toBe(true);
+    expect(loadLogs().map((l) => l.id)).toEqual(['k2']);
+    expect(getStorageFault()).toBeNull();
+    expect(hasPendingWrite()).toBe(false);
+  });
+
+  it('kurtarma yine yazamazsa arıza sürer ve bekleyen kayıt korunur', () => {
+    storage.failKeys.add(LOGS_KEY);
+    commitGame(makeLog({ id: 'k3' }), fairSettings());
+    expect(recoverPendingWrite()).toBe(false);
+    expect(getStorageFault()).not.toBeNull();
+    expect(hasPendingWrite()).toBe(true);
+  });
+
+  it('loglar temizlenince bekleyen oyun kaydı yeni loga eklenir', () => {
+    appendLog(makeLog({ id: 'eski' }));
+    storage.failKeys.add(LOGS_KEY);
+    commitGame(makeLog({ id: 'k4', prizeStage: 2 }), fairSettings());
+    storage.failKeys.clear();
+    expect(clearLogs()).toBe(true);
+    expect(loadLogs().map((l) => l.id)).toEqual(['k4']);
+    expect(getStorageFault()).toBeNull();
+  });
+
+  it('stok yazılamaz, log yazılırsa: görevlinin sonraki ayar kaydı eski kopyayı bekleyen kayıttan atar', () => {
+    storage.failKeys.add(SETTINGS_KEY);
+    expect(commitGame(makeLog({ id: 'k5', prizeStage: 1 }), fairSettings({}, { 1: { stock: 40 } }))).toBe(false);
+    expect(loadLogs().map((l) => l.id)).toEqual(['k5']);
+    expect(JSON.parse(storage.getItem(PENDING_KEY)!).log).toBeNull();
+    storage.failKeys.clear();
+    // görevli stoğu elle düzeltir: bu kayıt, bekleyen eski ayar kopyasından daha güncel
+    saveSettings(fairSettings({}, { 1: { stock: 25 } }));
+    expect(hasPendingWrite()).toBe(false);
+    expect(getStorageFault()).toBeNull();
+    recoverPendingWrite();
+    expect(loadSettings().stages[0].stock).toBe(25);
+  });
+
+  it('bekleyen kayıt kalmadıysa görevli uyarıyı kapatabilir', () => {
+    storage.failWrites = true; // bekleyen kayıt bile yazılamaz
+    commitGame(makeLog({ id: 'k6' }), fairSettings());
+    expect(getStorageFault()).not.toBeNull();
+    storage.failWrites = false;
+    expect(hasPendingWrite()).toBe(false);
+    expect(acknowledgeStorageFault()).toBe(true);
+    expect(getStorageFault()).toBeNull();
+  });
+});
+
 describe('tam yedek', () => {
   const valid = (): FullBackup => ({
     app: 'indie-core-launchpad',
@@ -139,6 +213,13 @@ describe('tam yedek', () => {
   it('bozuk log satırları atılır', () => {
     const b = { ...valid(), logs: [makeLog({ id: 'ok' }), null, { id: 5, ts: 1 }, { id: 'nan', ts: 'x' }] };
     expect(parseFullBackup(JSON.stringify(b)).logs.map((l) => l.id)).toEqual(['ok']);
+  });
+
+  it('geri yükleme yazamazsa hata fırlatır; yedekten önceki bekleyen kayıt atılır', () => {
+    storage.setItem(PENDING_KEY, JSON.stringify({ log: makeLog({ id: 'eski' }), settings: fairSettings() }));
+    storage.failKeys.add(LOGS_KEY);
+    expect(() => restoreFullBackup(valid())).toThrow(/depolama dolu/);
+    expect(hasPendingWrite()).toBe(false);
   });
 
   it('geri yükleme ayarları, logları ve hak sayısını yazar; negatif hak 0 olur', () => {

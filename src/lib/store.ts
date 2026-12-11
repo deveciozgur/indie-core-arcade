@@ -30,6 +30,36 @@ function setStorageError(msg: string | null) {
 }
 
 /**
+ * Kalıcı kayıt arızası: bir oyunun logu veya stoğu yazılamadı. Sonraki başarılı yazımlar bunu SİLMEZ
+ * (limitler ve büyük ödül kilidi loglardan hesaplandığı için sessizce bozulmasın); yalnızca bekleyen kayıt
+ * tamamlanınca ya da görevli Admin'den kapatınca temizlenir. Arıza sürerken yeni oyun başlatılmaz.
+ */
+let storageFault: string | null = null;
+export const getStorageFault = () => storageFault;
+function setStorageFault(msg: string | null) {
+  if (storageFault === msg) return;
+  storageFault = msg;
+  for (const l of storageListeners) l();
+}
+const FAULT_MSG = 'OYUN KAYDI YAZILAMADI — depolama dolu. Yeni oyun durduruldu. Admin → Sistem → Yedekle, sonra İstatistik & Log → logları temizleyin.';
+
+/** Bekleyen (yarım kalmış) oyun kaydı var mı? */
+export function hasPendingWrite() {
+  try {
+    return localStorage.getItem(PENDING_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Görevli onayı: bekleyen kayıt yoksa (kurtarılacak bir şey kalmadıysa) arıza uyarısı kapatılır */
+export function acknowledgeStorageFault() {
+  if (hasPendingWrite()) return false;
+  setStorageFault(null);
+  return true;
+}
+
+/**
  * Güvenli yazım: önce mevcut değer ".bak" kopyasına alınır, sonra asıl anahtar yazılır.
  * Kota dolarsa yedek kopyalar silinip tekrar denenir; yine olmazsa hata Admin'de gösterilir.
  */
@@ -101,7 +131,27 @@ export function loadSettings(): Settings {
 }
 
 export function saveSettings(s: Settings) {
-  safeSet(SETTINGS_KEY, JSON.stringify(s));
+  const ok = safeSet(SETTINGS_KEY, JSON.stringify(s));
+  // yarım kalan oyun kaydındaki ayar kopyası artık eski: sonradan kurtarma güncel ayarları (örn. görevlinin
+  // stok düzeltmesini) ezmesin. Ekrandaki ayarlar o oyunun stok düşüşünü zaten içerir.
+  if (ok) dropPendingSettings();
+  return ok;
+}
+
+function dropPendingSettings() {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw) as PendingWrite;
+    if (!p?.settings) return;
+    if (p.log) writePending({ log: p.log, settings: null });
+    else {
+      localStorage.removeItem(PENDING_KEY);
+      setStorageFault(null); // eksik kalan tek parça buydu: kayıt artık tutarlı
+    }
+  } catch {
+    /* yoksay */
+  }
 }
 
 export function resetSettings(): Settings {
@@ -115,48 +165,86 @@ export function loadLogs(): PlayLog[] {
   return Array.isArray(l) ? l : [];
 }
 
+/** Logu ekler; başarılıysa (ya da log zaten kayıtlıysa) true */
 export function appendLog(log: PlayLog) {
   const logs = loadLogs();
-  if (logs.some((l) => l.id === log.id)) return; // tekrar yazım güvenli (idempotent)
+  if (logs.some((l) => l.id === log.id)) return true; // tekrar yazım güvenli (idempotent)
   logs.push(log);
   if (logs.length > MAX_LOGS) logs.splice(0, logs.length - MAX_LOGS);
-  safeSet(LOGS_KEY, JSON.stringify(logs));
+  return safeSet(LOGS_KEY, JSON.stringify(logs));
+}
+
+interface PendingWrite {
+  log?: PlayLog | null;
+  settings?: Settings | null;
+}
+
+function writePending(p: PendingWrite) {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify(p));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Oyun sonucunu çökme-güvenli kaydet: önce tek bir "bekleyen işlem" kaydı yazılır,
- * sonra log + ayarlar (stok) yazılır, en son bekleyen kayıt silinir.
- * Arada elektrik kesilirse açılışta recoverPendingWrite() işlemi tamamlar (log ↔ stok tutarlı kalır).
+ * sonra log + ayarlar (stok) yazılır; bekleyen kayıt YALNIZCA ikisi de yazıldıysa silinir.
+ * Biri yazılamazsa (depolama dolu) bekleyen kayıtta yalnızca eksik kalan parça bırakılır, kalıcı arıza
+ * işaretlenir ve false döner. Elektrik kesilirse / yer açılınca recoverPendingWrite() işlemi tamamlar.
  */
 export function commitGame(log: PlayLog, settings: Settings) {
-  try {
-    localStorage.setItem(PENDING_KEY, JSON.stringify({ log, settings }));
-  } catch {
-    /* bekleyen kayıt yazılamasa da asıl yazımı dene */
+  writePending({ log, settings }); // yazılamasa da asıl yazımı dene
+  const logOk = appendLog(log);
+  const settingsOk = saveSettings(settings);
+  if (logOk && settingsOk) {
+    try {
+      localStorage.removeItem(PENDING_KEY);
+    } catch {
+      /* yoksay */
+    }
+    return true;
   }
-  appendLog(log);
-  saveSettings(settings);
+  // yazılan parça bekleyen kayıttan çıkarılır: sonradan kurtarma, görevlinin o arada yaptığı stok
+  // değişikliklerini eski bir ayar kopyasıyla ezmesin (kayıt küçüldüğü için bu yazım kotaya takılmaz)
+  writePending({ log: logOk ? null : log, settings: settingsOk ? null : settings });
+  console.error('Oyun kaydı eksik yazıldı', { id: log.id, logOk, settingsOk });
+  setStorageFault(FAULT_MSG);
+  return false;
+}
+
+/**
+ * Bekleyen oyun kaydını tamamla (açılışta, loglar temizlenince ya da Admin'den "Tekrar Dene").
+ * Tamamlanırsa kalıcı arıza temizlenir; yine yazılamazsa arıza sürer.
+ */
+export function recoverPendingWrite() {
+  let p: PendingWrite;
+  try {
+    const raw = localStorage.getItem(PENDING_KEY);
+    if (!raw) return false;
+    p = JSON.parse(raw) as PendingWrite;
+  } catch (e) {
+    console.error('Bekleyen kayıt okunamadı', e);
+    return false;
+  }
+  const log = p && typeof p === 'object' ? p.log : null;
+  const settings = p && typeof p === 'object' ? p.settings : null;
+  const logOk = log ? appendLog(log) : true;
+  const settingsOk = settings ? saveSettings(mergeSettings(settings)) : true;
+  if (!logOk || !settingsOk) {
+    writePending({ log: logOk ? null : log, settings: settingsOk ? null : settings });
+    setStorageFault(FAULT_MSG);
+    return false;
+  }
   try {
     localStorage.removeItem(PENDING_KEY);
   } catch {
     /* yoksay */
   }
-}
-
-export function recoverPendingWrite() {
-  try {
-    const raw = localStorage.getItem(PENDING_KEY);
-    if (!raw) return false;
-    const { log, settings } = JSON.parse(raw) as { log: PlayLog; settings: Settings };
-    if (log && !loadLogs().some((l) => l.id === log.id)) appendLog(log);
-    if (settings) saveSettings(mergeSettings(settings));
-    localStorage.removeItem(PENDING_KEY);
-    console.info('Yarım kalan kayıt tamamlandı:', log?.id);
-    return true;
-  } catch (e) {
-    console.error('Bekleyen kayıt kurtarılamadı', e);
-    return false;
-  }
+  setStorageFault(null);
+  console.info('Yarım kalan kayıt tamamlandı:', log?.id);
+  return true;
 }
 
 /** Kiosk verilerinin kapladığı alan (karakter) */
@@ -214,18 +302,32 @@ export function parseFullBackup(text: string): FullBackup {
   return d as FullBackup;
 }
 
-/** Yedeği bu bilgisayara yaz (mevcut veriler değişir; çağıran onay almalı) */
+/**
+ * Yedeği bu bilgisayara yaz (mevcut veriler değişir; çağıran onay almalı).
+ * Ayarlar veya loglar yazılamazsa hata fırlatır (yarım geri yükleme "başarılı" görünmesin).
+ */
 export function restoreFullBackup(b: FullBackup) {
+  // yedekten önceki yarım oyun kaydı, açılışta geri yüklenen ayarları eski bir kopyayla ezmesin
+  try {
+    localStorage.removeItem(PENDING_KEY);
+  } catch {
+    /* yoksay */
+  }
+  setStorageFault(null);
   const s = mergeSettings(b.settings);
-  safeSet(SETTINGS_KEY, JSON.stringify(s));
-  safeSet(LOGS_KEY, JSON.stringify(b.logs.slice(-MAX_LOGS)));
+  const settingsOk = safeSet(SETTINGS_KEY, JSON.stringify(s));
+  const logsOk = safeSet(LOGS_KEY, JSON.stringify(b.logs.slice(-MAX_LOGS)));
+  if (!settingsOk || !logsOk) throw new Error('Yedek yazılamadı: depolama dolu. Önce logları temizleyip tekrar deneyin.');
   localStorage.setItem(CREDITS_KEY, String(Math.max(0, Number(b.credits) || 0)));
   localStorage.setItem(MUTED_KEY, b.muted ? '1' : '0');
   if (b.leaderboard) importLeaderboard(b.leaderboard);
 }
 
 export function clearLogs() {
-  safeSet(LOGS_KEY, '[]');
+  const ok = safeSet(LOGS_KEY, '[]');
+  // yer açıldı: depolama dolduğu için yarım kalan oyun kaydı varsa şimdi tamamlanır
+  if (ok) recoverPendingWrite();
+  return ok;
 }
 
 /** Verilen durak için son X ms içinde kazanılan ödül sayısı */
