@@ -3,6 +3,8 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+
+## [1.1.22] - 2026-12-11
 ### Added
 - Admin warning when the stored settings could not be read and the factory defaults (default stock) were loaded, with a "Kontrol Ettim" (checked) button.
 
