@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, vi } from 'vitest';
+import { registerPinSuccess } from '../lib/pinGuard';
 import { acknowledgeStorageFault } from '../lib/store';
 
 /**
@@ -37,6 +38,7 @@ beforeEach(() => {
   storage.clear();
   storage.failWrites = false;
   storage.failKeys.clear();
+  registerPinSuccess(); // PIN deneme sayacının bellekteki kopyası da sıfırlansın
   acknowledgeStorageFault(); // modül düzeyindeki kayıt arızası testler arasında taşınmasın (depolama boş → temizlenir)
 });
 

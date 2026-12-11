@@ -45,7 +45,9 @@ export function settleResult(settings: Settings, result: GameResult, player: Pla
   else if (settings.ruleMode === 'risk') target = settings.riskConsolation ? 1 : 0;
   else target = result.passed > 0 ? result.passed : settings.safeConsolationOnZero ? 1 : 0;
 
-  const resolved = target > 0 ? resolvePrize(settings, logs, target) : { stage: null, backup: false };
+  // oyuncunun gerçekten geçtiği durak (teselli ödülü değil) → oyun sırasında kapanmışsa alttaki ödül
+  const earned = result.summit || result.cashedOut || (settings.ruleMode === 'safe' && result.passed > 0);
+  const resolved = target > 0 ? resolvePrize(settings, logs, target, earned) : { stage: null, backup: false };
   const prizeStage = resolved.stage;
   let next = settings;
   if (prizeStage) {

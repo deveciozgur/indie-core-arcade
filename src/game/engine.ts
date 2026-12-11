@@ -71,6 +71,8 @@ export const ease = (u: number) => (u <= 1 ? 0.35 * u + 0.65 * u * u : 1 + 1.65 
 
 /** Ekran gecikmesi telafisinin üst sınırı (ms) */
 export const MAX_INPUT_OFFSET = 150;
+/** otomatik geç-kalma başarısızlığından önce beklenen ek süre (ms): kuyruktaki zamanında basışlar kaybolmasın */
+export const AUTO_LATE_SLACK_MS = 50;
 
 export const stopY = (i: number) => -(i + 1) * GAP;
 
@@ -345,7 +347,10 @@ export class GameEngine {
         }
         // geç kalma: ekran gecikmesi telafisi kadar daha beklenir (oyuncu bölgeyi ekranda o kadar geç görür)
         const late = t - st.speedMs - this.offsetMs;
-        if (late > st.toleranceMs + this.graceFor(st)) this.onFail('late', late, now);
+        // + AUTO_LATE_SLACK_MS: yoğun bir karenin arkasında kuyrukta bekleyen, zamanında basılmış bir tuş (e.timeStamp
+        // sınırın içinde) otomatik "geç kaldın"dan önce işlensin. Basışın kendisi yine kendi zaman damgasıyla değerlendirilir;
+        // bu yalnızca hiç basılmadığında başarısızlığın ~3 kare sonra gösterilmesi demektir.
+        if (late > st.toleranceMs + this.graceFor(st) + AUTO_LATE_SLACK_MS) this.onFail('late', late, now);
         if (this.stageIdx >= 5) {
           const interval = this.stageIdx === 7 ? 520 : 720;
           if (now - this.lastBeat > interval) {

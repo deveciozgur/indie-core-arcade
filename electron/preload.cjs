@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('kioskApp', {
   installUpdate: () => ipcRenderer.invoke('install-update-now'),
   /** Windows açılışında otomatik başlat (yalnızca kurulu uygulamada etkili) */
   setAutoStart: (on) => ipcRenderer.invoke('set-auto-start', on === true),
+  /** localStorage'ı hemen diske yaz (oyun kaydından sonra) */
+  flush: () => ipcRenderer.invoke('kiosk:flush'),
   /** app.log'a kısa bir satır yaz */
   log: (msg) => ipcRenderer.invoke('kiosk:log', String(msg)),
   onUpdateStatus: (cb) => {

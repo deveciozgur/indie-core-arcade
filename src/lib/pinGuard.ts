@@ -6,6 +6,7 @@
  * (30 sn → 60 sn → … en fazla 5 dk). RESET_AFTER_MS boyunca hatalı deneme olmazsa sayaç sıfırlanır.
  *
  * Durum localStorage'da tutulur: sayfa yeniden yüklense (ErrorBoundary / WebGL kurtarma) bile kilit sürer.
+ * Ayrıca bellekte de tutulur: depolama doluyken (yazım başarısız) sayaç yine artar, kilit bu oturumda sürer.
  * Aynı kural Electron ana sürecinde (electron/main.cjs) ve Chrome-kiosk çıkış uç noktasında (kiosk-exit-plugin.ts) de uygulanır.
  */
 
@@ -23,6 +24,8 @@ interface GuardState {
 }
 
 const EMPTY: GuardState = { fails: 0, lastFail: 0, lockUntil: 0 };
+/** bellekteki kopya (depolama yazılamazsa da sınır geçerli kalsın) */
+let mem: GuardState = { ...EMPTY };
 
 /** `fails` ardışık hatalı denemeden sonraki bekleme süresi (ms) */
 export function lockMsFor(fails: number) {
@@ -31,15 +34,26 @@ export function lockMsFor(fails: number) {
 }
 
 function read(now: number): GuardState {
+  const stored = readStored(now);
+  const m = normalize(mem, now);
+  // ikisinden daha sıkı olanı (depolama silinse / yazılamasa da kilit atlatılamaz)
+  return m.fails > stored.fails || m.lockUntil > stored.lockUntil ? m : stored;
+}
+
+function normalize(s: GuardState, now: number): GuardState {
+  // saat geri alınmışsa (lastFail gelecekte) kilit en fazla MAX_LOCK_MS sürsün
+  const lockUntil = Math.min(s.lockUntil, now + MAX_LOCK_MS);
+  if (now - s.lastFail > RESET_AFTER_MS && lockUntil <= now) return { ...EMPTY };
+  return { ...s, lockUntil };
+}
+
+function readStored(now: number): GuardState {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const s = JSON.parse(raw) as GuardState;
       if (Number.isFinite(s.fails) && Number.isFinite(s.lastFail) && Number.isFinite(s.lockUntil)) {
-        // saat geri alınmışsa (lastFail gelecekte) kilit en fazla MAX_LOCK_MS sürsün
-        const lockUntil = Math.min(s.lockUntil, now + MAX_LOCK_MS);
-        if (now - s.lastFail > RESET_AFTER_MS && lockUntil <= now) return { ...EMPTY };
-        return { ...s, lockUntil };
+        return normalize(s, now);
       }
     }
   } catch {
@@ -49,6 +63,7 @@ function read(now: number): GuardState {
 }
 
 function write(s: GuardState) {
+  mem = { ...s };
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
   } catch {
@@ -72,6 +87,7 @@ export function registerPinFailure(now = Date.now()) {
 
 /** Doğru PIN: sayaç sıfırlanır */
 export function registerPinSuccess() {
+  mem = { ...EMPTY };
   try {
     localStorage.removeItem(KEY);
   } catch {

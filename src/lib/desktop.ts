@@ -23,6 +23,7 @@ interface KioskApp {
   /** kurulu uygulamada uygulanan değer; geliştirme / servis testinde null */
   setAutoStart: (on: boolean) => Promise<boolean | null>;
   log: (msg: string) => Promise<boolean>;
+  flush: () => Promise<boolean>;
   onUpdateStatus: (cb: (s: UpdateStatus) => void) => () => void;
 }
 

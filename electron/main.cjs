@@ -156,7 +156,12 @@ function setupUpdater() {
   autoUpdater.logger = { info: (m) => updateLog(`info ${m}`), warn: (m) => updateLog(`warn ${m}`), error: (m) => updateLog(`error ${m}`), debug: () => {} };
   // servis testi (--selftest): güncelleme kaynağını geçici olarak başka bir sunucuya yönlendir (örn. yerel ağdaki dosya
   // sunucusu). Normal kullanımda yok sayılır: ortam değişkeniyle imzasız generic kaynaktan güncelleme kurulamaz.
-  if (selfTestDir && process.env.ICLP_UPDATE_URL) autoUpdater.setFeedURL({ provider: 'generic', url: process.env.ICLP_UPDATE_URL });
+  // Yalnızca bu deponun GitHub Releases adresi veya bu bilgisayar (localhost) kabul edilir: komut satırına erişen biri
+  // kiosku rastgele bir sunucudan imzasız sürüm kurmaya yönlendiremesin.
+  if (selfTestDir && process.env.ICLP_UPDATE_URL) {
+    if (updateFeedAllowed(process.env.ICLP_UPDATE_URL)) autoUpdater.setFeedURL({ provider: 'generic', url: process.env.ICLP_UPDATE_URL });
+    else updateLog(`ICLP_UPDATE_URL reddedildi (izinli değil): ${process.env.ICLP_UPDATE_URL}`);
+  }
 
   autoUpdater.on('checking-for-update', () => setUpdateStatus({ state: 'checking' }));
   autoUpdater.on('update-available', (i) => setUpdateStatus({ state: 'available', version: i?.version, percent: 0 }));
@@ -174,6 +179,17 @@ function setupUpdater() {
 
   setTimeout(checkForUpdates, 3_000); // açılıştan 3 sn sonra, arka planda sessizce (indirme oyunu yavaşlatmaz)
   setInterval(checkForUpdates, UPDATE_CHECK_EVERY);
+}
+
+/** Servis testi güncelleme kaynağı: bu deponun GitHub Releases'i (https) veya yerel makine */
+function updateFeedAllowed(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.protocol === 'https:' && u.hostname === 'github.com' && u.pathname.startsWith('/deveciozgur/indie-core-arcade/releases/')) return true;
+    return (u.protocol === 'http:' || u.protocol === 'https:') && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+  } catch {
+    return false;
+  }
 }
 
 function installUpdateNow() {
@@ -479,6 +495,14 @@ ipcMain.handle('set-auto-start', (e, on) => {
     appLog(`Windows açılışında başlat: ${want ? 'açık' : 'kapalı'}`);
   }
   return want;
+});
+
+// Oyun kaydı (log + stok) yazıldıktan hemen sonra localStorage'ı diske yaz: 5 sn'lik periyodik yazımdan önce
+// elektrik kesilirse az önce verilen ödül geri alınmış gibi görünmesin
+ipcMain.handle('kiosk:flush', (e) => {
+  if (!fromApp(e)) return false;
+  session.defaultSession.flushStorageData();
+  return true;
 });
 
 // Arayüzden app.log'a kısa satır (örn. WebGL açılamadı, hata ekranı); uzunluk sınırlı

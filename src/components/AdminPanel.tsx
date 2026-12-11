@@ -3,7 +3,7 @@ import { resetLeaderboard, subscribeLeaderboard, todayTop, type LeaderEntry } fr
 import { audio } from '../lib/audio';
 import { DEFAULT_STAGES } from '../lib/defaults';
 import { ledgerClock, ledgerNow } from '../lib/clock';
-import { acknowledgeStorageFault, clearLogs, downloadFullBackup, exportCSV, exportJSON, getStorageError, getStorageFault, hasPendingWrite, isPrizeAvailable, parseFullBackup, recoverPendingWrite, restoreFullBackup, startOfToday, storageUsage, subscribeStorage, winsSince } from '../lib/store';
+import { acknowledgeStorageFault, clearLogs, dismissSettingsNotice, getSettingsNotice, downloadFullBackup, exportCSV, exportJSON, getStorageError, getStorageFault, hasPendingWrite, isPrizeAvailable, parseFullBackup, recoverPendingWrite, restoreFullBackup, startOfToday, storageUsage, subscribeStorage, winsSince } from '../lib/store';
 import type { PlayLog, Settings, StageConfig } from '../lib/types';
 import { MAX_INPUT_OFFSET } from '../game/engine';
 import { quality, resetGuard, useCinematic } from '../three/quality';
@@ -402,7 +402,7 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
                     <button onClick={() => exportJSON(logs, settings)} className={`${btn} border-neon-blue text-neon-blue hover:bg-neon-blue/15`}>JSON İndir</button>
                     <button
                       onClick={() => {
-                        if (confirm('Tüm oyun geçmişi silinecek. Bu işlem geri alınamaz. Önce CSV/JSON indirmeniz önerilir. Devam edilsin mi?')) {
+                        if (confirm('Tüm oyun geçmişi silinecek. Bu işlem geri alınamaz. Günlük/saatlik ödül limitleri ve büyük ödül zaman kilidi de sıfırlanır (bu sayaçlar loglardan hesaplanır). Önce CSV/JSON indirmeniz önerilir. Devam edilsin mi?')) {
                           clearLogs();
                           onLogsCleared();
                         }
@@ -483,7 +483,7 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
                 <div>
                   <button
                     onClick={() => {
-                      if (confirm('TÜM ayarlar (başlık, PIN, kurallar, duraklar, stoklar) fabrika ayarlarına dönecek. Loglar korunur. Devam?')) onResetAll();
+                      if (confirm('TÜM ayarlar (başlık, kurallar, duraklar, stoklar) fabrika ayarlarına dönecek. Loglar korunur, yönetici PIN\'i değişmez. Devam?')) onResetAll();
                     }}
                     className={`${btn} border-neon-red text-neon-red hover:bg-neon-red/15`}
                   >
@@ -686,8 +686,9 @@ function StorageWarning() {
   const err = useSyncExternalStore(subscribeStorage, getStorageError);
   const fault = useSyncExternalStore(subscribeStorage, getStorageFault);
   const clock = useSyncExternalStore(ledgerClock.subscribe, ledgerClock.getWarning);
+  const lost = useSyncExternalStore(subscribeStorage, getSettingsNotice);
   const [note, setNote] = useState('');
-  if (!err && !fault && !clock) return null;
+  if (!err && !fault && !clock && !lost) return null;
   const pending = !!fault && hasPendingWrite();
   return (
     <div className="bg-neon-red px-8 py-2 text-[16px] font-bold text-white">
@@ -716,6 +717,14 @@ function StorageWarning() {
       )}
       {err && <div>⚠ {err}</div>}
       {clock && <div>🕒 {clock}</div>}
+      {lost && (
+        <div className="flex flex-wrap items-center gap-3">
+          <span>⚠ {lost}</span>
+          <button onClick={dismissSettingsNotice} className="rounded-lg border-2 border-white px-3 py-1 hover:bg-white/15">
+            Kontrol Ettim
+          </button>
+        </div>
+      )}
     </div>
   );
 }

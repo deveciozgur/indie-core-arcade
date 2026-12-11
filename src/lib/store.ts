@@ -44,6 +44,13 @@ function setStorageFault(msg: string | null) {
   storageFault = msg;
   for (const l of storageListeners) l();
 }
+/** Ayarlar okunamadı (ana kayıt + .bak bozuk) → varsayılanlar yüklendi. Görevli kapatana kadar Admin'de görünür. */
+let settingsNotice: string | null = null;
+export const getSettingsNotice = () => settingsNotice;
+export function dismissSettingsNotice() {
+  settingsNotice = null;
+  for (const l of storageListeners) l();
+}
 const FAULT_MSG = 'OYUN KAYDI YAZILAMADI — depolama dolu. Yeni oyun durduruldu. Admin → Sistem → Yedekle, sonra İstatistik & Log → logları temizleyin.';
 
 /** Bekleyen (yarım kalmış) oyun kaydı var mı? */
@@ -187,7 +194,21 @@ function mergeSettings(parsed: Partial<Settings>): Settings {
 
 export function loadSettings(): Settings {
   const parsed = safeGetJSON<Partial<Settings>>(SETTINGS_KEY);
-  if (!parsed) return clone(DEFAULT_SETTINGS);
+  if (!parsed) {
+    // kayıt var ama okunamadı (ana kayıt ve .bak bozuk): varsayılan stoklar yüklenir → görevli kontrol etmeli
+    let present = false;
+    try {
+      present = localStorage.getItem(SETTINGS_KEY) !== null || localStorage.getItem(SETTINGS_KEY + BAK) !== null;
+    } catch {
+      /* yoksay */
+    }
+    if (present) {
+      settingsNotice = 'AYARLAR OKUNAMADI — kayıt bozuktu, fabrika ayarları (varsayılan stoklar) yüklendi. Stokları kontrol edin veya Sistem → Yedekten Geri Yükle.';
+      console.error(settingsNotice);
+      for (const l of storageListeners) l();
+    }
+    return clone(DEFAULT_SETTINGS);
+  }
   const s = mergeSettings(parsed);
   // eski PIN kayıtlıysa düzeltilmiş ayarları hemen kalıcı yaz (senkronizasyon)
   if ('pin' in parsed || parsed.brandingV !== s.brandingV) saveSettings(s);
@@ -461,7 +482,12 @@ export interface ResolvedPrize {
  *  - backup   → yedek/sürpriz havuz (stok varsa), yoksa en yakın alt durak
  *  - block    → yok (durak zaten geçilemez durumdaydı)
  */
-export function resolvePrize(settings: Settings, logs: PlayLog[], stageNo: number): ResolvedPrize {
+/**
+ * `earned`: oyuncu durağı oyunda gerçekten geçti. "block" modunda kapalı durağın penceresi oyun başında zaten
+ * kapanır; buna rağmen geçildiyse stok/limit oyun sırasında değişmiştir (örn. görevli stoku 0 yaptı) → oyuncu eli boş
+ * kalmasın, alttaki stoklu ödül verilir.
+ */
+export function resolvePrize(settings: Settings, logs: PlayLog[], stageNo: number, earned = false): ResolvedPrize {
   if (stageNo < 1) return { stage: null, backup: false };
   if (isPrizeAvailable(settings, logs, stageNo)) return { stage: stageNo, backup: false };
   const lower = () => {
@@ -473,7 +499,7 @@ export function resolvePrize(settings: Settings, logs: PlayLog[], stageNo: numbe
     if ((settings.backupPrize?.stock ?? 0) > 0) return { stage: null, backup: true };
     return { stage: lower(), backup: false };
   }
-  return { stage: null, backup: false };
+  return earned ? { stage: lower(), backup: false } : { stage: null, backup: false };
 }
 
 export function exportJSON(logs: PlayLog[], settings: Settings) {

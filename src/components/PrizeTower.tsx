@@ -41,29 +41,47 @@ export function PrizeTower({ settings, logs, progress, inGame }: Props) {
     return () => clearInterval(iv);
   }, [inGame, stages.length]);
 
-  // İrtifa göstergesi: roket yüksekliği kart merkezleriyle senkron
+  // İrtifa göstergesi: roket yüksekliği kart merkezleriyle senkron.
+  // Kart konumları en fazla 250 ms'de bir ölçülür (her karede 9 getBoundingClientRect yerine), stil yalnızca değişince
+  // yazılır ve bekleme ekranında gösterge hedefe oturunca döngü durur (sonraki kart vurgusunda yeniden başlar).
   useEffect(() => {
     let raf = 0;
     let shown = 0;
-    const loop = () => {
+    let pts: number[] = [];
+    let measuredAt = -Infinity;
+    let lastY = NaN;
+    let lastFill = NaN;
+    const loop = (now: number) => {
       const rail = railRef.current;
       const marker = markerRef.current;
       if (rail && marker) {
-        const rr = rail.getBoundingClientRect();
-        const scale = rr.height / rail.offsetHeight || 1;
-        const pts = [rail.offsetHeight];
-        for (const el of cardRefs.current) {
-          if (!el) continue;
-          const r = el.getBoundingClientRect();
-          pts.push((r.top + r.height / 2 - rr.top) / scale);
+        if (now - measuredAt > 250 || pts.length === 0) {
+          measuredAt = now;
+          const rr = rail.getBoundingClientRect();
+          const scale = rr.height / rail.offsetHeight || 1;
+          pts = [rail.offsetHeight];
+          for (const el of cardRefs.current) {
+            if (!el) continue;
+            const r = el.getBoundingClientRect();
+            pts.push((r.top + r.height / 2 - rr.top) / scale);
+          }
         }
         const target = inGame && telemetry.active ? telemetry.altitude * stages.length : inGame ? 0 : spot + 1;
         shown += (target - shown) * 0.18;
         const k = Math.max(0, Math.min(pts.length - 1.001, shown));
         const i = Math.floor(k);
         const y = pts[i] + (pts[i + 1] - pts[i]) * (k - i);
-        marker.style.transform = `translateY(${y}px)`;
-        if (fillRef.current) fillRef.current.style.height = `${Math.max(0, rail.offsetHeight - y)}px`;
+        if (Math.abs(y - lastY) > 0.05 || Number.isNaN(lastY)) {
+          lastY = y;
+          marker.style.transform = `translateY(${y}px)`;
+        }
+        const fill = Math.max(0, rail.offsetHeight - y);
+        if (fillRef.current && (Math.abs(fill - lastFill) > 0.05 || Number.isNaN(lastFill))) {
+          lastFill = fill;
+          fillRef.current.style.height = `${fill}px`;
+        }
+        // bekleme ekranı: hedefe oturdu → dur
+        if (!inGame && Math.abs(target - shown) < 0.002) return;
       }
       raf = requestAnimationFrame(loop);
     };

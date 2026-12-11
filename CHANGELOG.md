@@ -3,6 +3,22 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Added
+- Admin warning when the stored settings could not be read and the factory defaults (default stock) were loaded, with a "Kontrol Ettim" (checked) button.
+
+### Changed
+- Desktop app: the game record is written to disk right after each game, instead of waiting up to 5 s, so a power cut cannot undo a prize that was just given out.
+- If staff close a stage (stock 0 or a limit) while a game is running in "block" mode and the player passes it anyway, the player now gets the next lower prize in stock instead of nothing.
+- The "clear logs" confirmation now says that it also resets the daily/hourly limits and the big-prize lock; the factory-reset confirmation no longer mentions the PIN.
+- When the player doesn't press at all, the "too late" fail now shows about 50 ms later, so a press made in time but delayed by a busy frame is still judged by its own timestamp.
+- The prize tower's altitude marker measures the cards at most every 250 ms and stops updating on the attract screen once it has settled.
+- Smaller app bundle: an unused post-processing dependency is no longer included (about 43 KB).
+
+### Security
+- The wrong-PIN lockout also works when storage is full (the counter is kept in memory too).
+- The service test's update address (`ICLP_UPDATE_URL`) is accepted only for this repository's GitHub Releases or the local computer.
+- Content Security Policy in the production build: only the app's own scripts run and nothing connects to other sites.
+- Electron fuses: the desktop app can no longer be started as plain Node.js, with `NODE_OPTIONS` or a debugger, and loads only its integrity-checked app archive.
 
 ## [1.1.21] - 2026-12-11
 ### Added

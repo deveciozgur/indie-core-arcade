@@ -136,6 +136,8 @@ export default function App() {
       const next = settled.settings;
       // çökme-güvenli tek işlem: log + stok birlikte yazılır
       commitGame(log, next);
+      // masaüstü: kaydı beklemeden diske yaz (elektrik kesintisinde ödül kaydı kaybolmasın)
+      if (desktop) void desktop.flush().catch(() => {});
       setLogs(loadLogs());
       setSettings(next);
       setLastLog(log);

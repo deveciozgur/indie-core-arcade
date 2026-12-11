@@ -46,7 +46,19 @@ describe('pinGuard', () => {
   it('saat geri alınsa bile kilit en fazla üst sınır kadar sürer; bozuk kayıt kilitlemez', () => {
     failTimes(30);
     expect(pinLockLeftMs(T0 - 3_600_000)).toBeLessThanOrEqual(MAX_LOCK_MS);
+  });
+
+  it('bozuk kayıt tek başına kilitlemez', () => {
     storage.setItem('ic-launchpad-pin-guard', '{bozuk');
     expect(pinLockLeftMs(T0)).toBe(0);
+  });
+
+  it('depolama doluyken de sayaç artar; kayıt silinse de bellekteki kilit sürer', () => {
+    storage.failWrites = true;
+    expect(failTimes(5)).toBe(BASE_LOCK_MS);
+    expect(pinLockLeftMs(T0 + 1000)).toBe(BASE_LOCK_MS - 1000);
+    storage.failWrites = false;
+    storage.removeItem('ic-launchpad-pin-guard');
+    expect(pinLockLeftMs(T0 + 1000)).toBe(BASE_LOCK_MS - 1000);
   });
 });

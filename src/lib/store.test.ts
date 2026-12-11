@@ -12,6 +12,9 @@ import {
   hasPendingWrite,
   loadLogs,
   loadSettings,
+  resolvePrize,
+  getSettingsNotice,
+  dismissSettingsNotice,
   parseFullBackup,
   recoverPendingWrite,
   restoreFullBackup,
@@ -274,5 +277,27 @@ describe('ayar doğrulama (bozuk / elle düzenlenmiş yedek)', () => {
     expect(s.volume).toBe(0.4);
     expect(s.stages[2].stock).toBe(7);
     expect(s.stages[2].image).toBe('data:image/png;base64,AA');
+  });
+});
+
+describe('oyun sırasında değişen stok ve bozuk ayar kaydı', () => {
+  it('block modunda oyun sırasında kapanan durak geçildiyse alttaki stoklu ödül verilir', () => {
+    const s = fairSettings({ outOfStock: 'block' }, { 3: { stock: 0 } });
+    expect(resolvePrize(s, [], 3).stage).toBeNull();
+    expect(resolvePrize(s, [], 3, true).stage).toBe(2);
+  });
+
+  it('ana kayıt ve .bak bozuksa varsayılanlar yüklenir ve görevli uyarılır', () => {
+    storage.setItem(SETTINGS_KEY, '{bozuk');
+    storage.setItem(SETTINGS_KEY + '.bak', '{bozuk');
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+    expect(getSettingsNotice()).toMatch(/OKUNAMADI/);
+    dismissSettingsNotice();
+    expect(getSettingsNotice()).toBeNull();
+  });
+
+  it('ilk açılışta (kayıt yok) uyarı verilmez', () => {
+    loadSettings();
+    expect(getSettingsNotice()).toBeNull();
   });
 });
