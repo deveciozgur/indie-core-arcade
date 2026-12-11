@@ -11,6 +11,10 @@ Every published version is listed on GitHub Releases (`deveciozgur/indie-core-ar
 - Self-test: the folder path is everything after the first `=` in `--selftest=<folder>`, so paths containing `=` are no longer cut off.
 - Desktop app: the admin PIN hash can only come from an environment variable in development (not packaged and `ELECTRON_DEV_URL` set); on an installed app with a damaged `admin-pin.json`, PIN exit stays refused instead of accepting a PIN from the environment.
 - Desktop app (development): the dev server page is trusted by comparing URL origins instead of a string prefix, so addresses like `http://localhost:5173.evil.com` are not treated as the app.
+- Chrome kiosk exit endpoint (`POST /__kiosk/exit`): the content type must be exactly `application/json` (a header like `text/plain; x=application/json` is refused), and requests with an `Origin` header are refused (403) unless it is the server's own local origin (localhost / 127.0.0.1), so other websites cannot try PINs.
+- Self-test: the update wait also stops on the `disabled` state, so the self-test no longer waits 90 s for nothing when updates are turned off.
+- Desktop app: all permission requests and checks (camera, microphone, notifications, location, …) are denied; only fullscreen is allowed for the admin "Tam Ekranı Aç / Kapat" button.
+- Desktop app: server redirects (`will-redirect`) to untrusted pages are blocked like normal navigation.
 
 ## [1.1.18] - 2026-12-08
 ### Changed

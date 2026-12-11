@@ -9,8 +9,8 @@ import type { Plugin } from 'vite';
  * Kiosk'tan PIN ile çıkış.
  * Tarayıcı kiosk penceresini kendisi kapatamaz; bu yüzden yerel sunucu (vite preview / dev) şu uç noktayı sunar:
  *   POST /__kiosk/exit  {"pin":"<PIN>"}
- * Güvenlik: yalnızca bu bilgisayardan (127.0.0.1 / ::1), yalnızca JSON gövdeyle (başka sitelerden CORS ile gönderilemez)
- * ve yalnızca doğru PIN ile çalışır. Başarılıysa:
+ * Güvenlik: yalnızca bu bilgisayardan (127.0.0.1 / ::1), yalnızca tam `application/json` içerik türüyle (başka sitelerden CORS ile
+ * gönderilemez), Origin varsa yalnızca sunucunun kendi yerel kökeninden ve yalnızca doğru PIN ile çalışır. Başarılıysa:
  *   1) proje klasörüne `.kiosk-exit` bayrağı yazılır → başlatıcı (START_KIOSK_*) yeniden açma döngüsünden çıkar, sunucuyu kapatır
  *   2) yalnızca `.kiosk-profile` ile açılmış kiosk tarayıcısı kapatılır (kişisel Chrome pencerelerine dokunmaz)
  */
@@ -31,6 +31,26 @@ function closeKioskBrowsers() {
 
 function isLoopback(addr: string | undefined) {
   return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+/** İçerik türü tam olarak application/json olmalı ('text/plain; x=application/json' gibi CORS'suz gönderilebilen başlıklar reddedilir). */
+function isJsonContentType(ct: string | undefined) {
+  return (ct ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
+}
+
+/**
+ * Origin başlığı varsa sunucunun kendi yerel kökeni olmalı (localhost / 127.0.0.1 / [::1] ve aynı Host:port);
+ * başka sitelerden (tarayıcı üzerinden) PIN denemesi yapılamaz. Origin yoksa (curl, başlatıcı) loopback denetimi yeterlidir.
+ */
+function isSameLocalOrigin(origin: string | undefined, host: string | undefined) {
+  if (!origin) return true;
+  try {
+    const u = new URL(origin);
+    const localHost = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+    return localHost && (u.protocol === 'http:' || u.protocol === 'https:') && (!host || u.host === host.toLowerCase());
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -61,7 +81,12 @@ function handler(root: string, adminPinSha256: string) {
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(body));
     };
-    if (req.method !== 'POST' || !isLoopback(req.socket.remoteAddress) || !(req.headers['content-type'] ?? '').includes('application/json')) {
+    if (
+      req.method !== 'POST' ||
+      !isLoopback(req.socket.remoteAddress) ||
+      !isJsonContentType(req.headers['content-type']) ||
+      !isSameLocalOrigin(req.headers.origin, req.headers.host)
+    ) {
       return json(403, { ok: false });
     }
     let body = '';

@@ -306,6 +306,10 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => {
     if (!appUrlOk(url)) e.preventDefault();
   });
+  // sunucu yönlendirmesiyle (3xx) güvenilmeyen bir sayfaya geçiş de engellenir
+  win.webContents.on('will-redirect', (e, url) => {
+    if (!appUrlOk(url)) e.preventDefault();
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   // çökme kurtarma: sayfa çökerse / donarsa kendini yeniden yükler (veriler localStorage'da güvende)
@@ -390,7 +394,7 @@ async function runSelfTest() {
   if (process.env.ICLP_UPDATE_URL) {
     checkForUpdates();
     const t0 = Date.now();
-    while (Date.now() - t0 < 90_000 && !['downloaded', 'not-available', 'error'].includes(updateStatus.state)) await new Promise((r) => setTimeout(r, 500));
+    while (Date.now() - t0 < 90_000 && !['downloaded', 'not-available', 'error', 'disabled'].includes(updateStatus.state)) await new Promise((r) => setTimeout(r, 500));
     report.update = updateStatus;
     report.storageHash = await win.webContents.executeJavaScript(
       `Object.keys(localStorage).filter(k=>k.startsWith('ic-launchpad')&&k!=='ic-launchpad-selftest').sort().map(k=>k+'='+localStorage.getItem(k)).join('|').length`,
@@ -472,6 +476,10 @@ app.on('child-process-gone', (_e, details) => {
 app.whenReady().then(() => {
   // üretimde menü yok → varsayılan Ctrl+W / Ctrl+R / DevTools kısayolları da yok
   if (!isDev) Menu.setApplicationMenu(null);
+  // kamera, mikrofon, bildirim, konum vb. hiçbir izin gerekmiyor → tüm izin istekleri ve denetimleri reddedilir.
+  // Tek istisna 'fullscreen': Admin → Sistem → "Tam Ekranı Aç / Kapat" (requestFullscreen) bunu kullanır.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'fullscreen'));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
   // çoklu monitör: ekran eklenir / çıkarılır / çözünürlüğü değişirse kiosk ana monitörde kalır
   screen.on('display-added', () => snapToPrimary('eklendi'));
   screen.on('display-removed', () => snapToPrimary('çıkarıldı'));
