@@ -3,6 +3,8 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+
+## [1.1.20] - 2026-12-11
 ### Added
 - Desktop app: the game now starts automatically when Windows starts, so the kiosk comes back by itself after a reboot, a Windows update or a power cut. It can be turned off in Admin → Sistem → Yazılım Güncelleme (software update) → "Windows açılışında otomatik başlat" (start with Windows). For this to work unattended, the kiosk PC must sign in to Windows automatically.
 - Admin warning when the computer clock looks wrong (set back since the last game, or changed while the app is running).
