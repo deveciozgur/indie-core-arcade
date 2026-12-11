@@ -1,0 +1,3 @@
+#!/bin/sh
+# Commit mesajında yönetici PIN'i olmasın (repo herkese açık)
+exec node scripts/pin-scan.mjs --msg "$1"

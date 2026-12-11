@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { maskPin } from './pin-scan.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(ROOT);
@@ -219,7 +220,8 @@ step(`GitHub Release oluşturuluyor (${REPO})`);
 const changes = prevTag ? tryRun('git', ['log', `${prevTag}..HEAD~1`, '--pretty=format:- %s']) : '';
 const notes = `Indie Core Launchpad v${next}\n\n${changes || '- İyileştirmeler ve düzeltmeler'}\n\nKurulu kiosklar bu sürümü otomatik güncelleme ile alır (Ayarlar → Sistem → Güncellemeleri Denetle). Yeni kurulum: IndieCore-Launchpad-Setup-${next}.exe`;
 // güvenlik: notlar commit başlıklarından üretilir; PIN'e denk gelen 4 haneli sayı varsa (özetiyle tespit edilir) maskelenir
-const safeNotes = notes.replace(/\b\d{4}\b/g, (m) => (createHash('sha256').update(m).digest('hex') === FIXED_PIN_SHA256 ? '****' : m));
+// (daha uzun bir sayının içindeki PIN de yakalanır: her 4 haneli pencere denetlenir)
+const safeNotes = maskPin(notes, FIXED_PIN_SHA256);
 const r = spawnSync(GH, ['release', 'create', `v${next}`, '--repo', REPO, '--verify-tag', '--latest', '--title', `Indie Core Launchpad v${next}`, '--notes', safeNotes, ...files], { stdio: 'inherit' });
 if (r.status !== 0) fail('gh release create başarısız.', `Dosyalar hazır; tekrar: gh release create v${next} --repo ${REPO} --verify-tag ${files.join(' ')}`);
 

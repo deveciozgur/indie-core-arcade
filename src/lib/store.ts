@@ -1,4 +1,5 @@
 import { BRANDING_VERSION, DEFAULT_SETTINGS, STAGE_COUNT } from './defaults';
+import { MAX_INPUT_OFFSET } from '../game/engine';
 import { ledgerNow } from './clock';
 import { csvCell } from './csv';
 import { exportLeaderboard, importLeaderboard } from './leaderboard';
@@ -101,14 +102,75 @@ function safeGetJSON<T>(key: string): T | null {
   return null;
 }
 
+/**
+ * Kayıtlı / yedekten gelen değerleri varsayılanların türüne göre süzer: türü tutmayan, sonlu olmayan sayı veya
+ * bilinmeyen seçenek varsayılana döner; sayılar güvenli aralığa sıkıştırılır. Elle düzenlenmiş / bozuk bir yedek
+ * oyunu kilitleyemesin (örn. stock: "abc", toleranceMs: -5, winChance: 500, ruleMode: "x").
+ */
+type Rules<T> = { [K in keyof T]?: [min: number, max: number, int?: boolean] | { oneOf: readonly unknown[] } };
+const SETTINGS_RULES: Rules<Settings> = {
+  ruleMode: { oneOf: ['safe', 'risk'] },
+  outOfStock: { oneOf: ['block', 'fallback', 'backup'] },
+  stampMode: { oneOf: ['off', 'select', 'staff'] },
+  championFrom: { oneOf: [0, 7, 8] },
+  graphicsMode: { oneOf: ['cinematic', 'standard'] },
+  bigCooldownMin: [0, 24 * 60],
+  turboBonusPct: [0, 300],
+  decisionMs: [1000, 30_000],
+  resultTimeoutSec: [2, 600],
+  volume: [0, 1],
+  graceMs: [0, 200],
+  inputOffsetMs: [0, MAX_INPUT_OFFSET],
+};
+const STAGE_RULES: Rules<StageConfig> = {
+  stock: [0, 1_000_000, true],
+  speedMs: [200, 20_000],
+  toleranceMs: [1, 2000],
+  winChance: [0, 100],
+  maxPerDay: [0, 1_000_000, true],
+  maxPerHour: [0, 1_000_000, true],
+};
+
+function sanitize<T extends object>(value: unknown, def: T, rules: Rules<T>): T {
+  const out = { ...def };
+  if (!value || typeof value !== 'object') return out;
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const key = k as keyof T;
+    const d = def[key];
+    const rule = rules[key];
+    if (rule && 'oneOf' in rule) {
+      if (rule.oneOf.includes(v)) out[key] = v as T[keyof T];
+      continue;
+    }
+    if (d === undefined) {
+      // varsayılanı olmayan isteğe bağlı alanlar (örn. image, brandingV): yalnızca metin / sayı kabul edilir
+      if (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))) out[key] = v as T[keyof T];
+      continue;
+    }
+    if (typeof v !== typeof d) continue;
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v)) continue;
+      let n = v;
+      if (rule) {
+        const [min, max, int] = rule as [number, number, boolean?];
+        n = Math.min(max, Math.max(min, int ? Math.round(n) : n));
+      }
+      out[key] = n as T[keyof T];
+    } else if (typeof v === 'string' || typeof v === 'boolean') out[key] = v as T[keyof T];
+  }
+  return out;
+}
+
 function mergeSettings(parsed: Partial<Settings>): Settings {
-  const merged: Settings = { ...clone(DEFAULT_SETTINGS), ...parsed };
+  const base = clone(DEFAULT_SETTINGS);
+  const { stages: _s, backupPrize: _b, ...flat } = (parsed && typeof parsed === 'object' ? parsed : {}) as Partial<Settings>;
+  const merged: Settings = { ...sanitize(flat, base, SETTINGS_RULES), stages: [], backupPrize: base.backupPrize };
   const stages: StageConfig[] = [];
   for (let i = 0; i < STAGE_COUNT; i++) {
-    stages.push({ ...DEFAULT_SETTINGS.stages[i], ...(parsed.stages?.[i] ?? {}) });
+    stages.push(sanitize(Array.isArray(parsed?.stages) ? parsed.stages[i] : undefined, DEFAULT_SETTINGS.stages[i], STAGE_RULES));
   }
   merged.stages = stages;
-  merged.backupPrize = { ...DEFAULT_SETTINGS.backupPrize, ...(parsed.backupPrize ?? {}) };
+  merged.backupPrize = sanitize(parsed?.backupPrize, DEFAULT_SETTINGS.backupPrize, { stock: [0, 1_000_000, true] });
   // PIN ayarlarda tutulmaz (yalnızca kodda SHA-256 özeti var): eski kayıtlardan / yedekten gelen PIN alanı atılır
   delete (merged as Settings & { pin?: unknown }).pin;
   // eski sürümden kalan rozet metinleri (örn. "INDIE CORE LAUNCHPAD" / "FUAYE ÖDÜL ROKETİ" / indiecore.gg) → yeni varsayılanlar.

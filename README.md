@@ -22,7 +22,8 @@ The game's interface is in Turkish; on-screen labels are quoted below in Turkish
 - The app checks for a new version 3 s after launch and every 4 hours, and **downloads it silently in the background** (only the changed blocks, using `.blockmap`). Without internet nothing is shown and the game isn't affected (details: `%APPDATA%\Indie Core Launchpad\update.log`).
 - **It never restarts by itself.** The downloaded version is installed when: Admin → Sistem → *Yazılım Güncelleme* (software update) → **"Güncellemeyi Kur ve Yeniden Başlat"** (install and restart); or, if *"Bekleme Ekranında otomatik kur"* (auto-install on the attract screen) is on, while the kiosk is idle (attract screen ≥15 s, no key pressed in the last 15 s); or when someone exits the app with the PIN.
 - Stock, settings and logs are kept through updates (`%APPDATA%\Indie Core Launchpad`).
-- **Publishing (one command):** `npm run ship` → bumps the version (+1 patch), builds with `npm run build:win`, verifies the files, creates a `chore(release): vX.Y.Z` commit and tag, pushes, and uploads to this repository (`deveciozgur/indie-core-arcade`) as **Latest** with `gh release create`. Options: `npm run ship -- --minor`, `-- --major`, `-- 1.3.0`, `-- --dry-run` (only shows the plan). Requirements: GitHub CLI after `gh auth login` and a clean `main` branch. The script checks that the admin PIN has not changed (its SHA-256 hash) in both the code and the built package, and refuses to publish otherwise. (Old way: `$env:GH_TOKEN` + `npm run release:win`.) Setup.exe + `latest.yml` are uploaded to GitHub Releases; installed kiosks find them on their next check. The repository must be **public** (a private repo would require embedding a token in the app).
+- **Publishing (one command):** `npm run ship` → bumps the version (+1 patch), builds with `npm run build:win`, verifies the files, creates a `chore(release): vX.Y.Z` commit and tag, pushes, and uploads to this repository (`deveciozgur/indie-core-arcade`) as **Latest** with `gh release create`. Options: `npm run ship -- --minor`, `-- --major`, `-- 1.3.0`, `-- --dry-run` (only shows the plan). Requirements: GitHub CLI after `gh auth login` and a clean `main` branch. The script checks that the admin PIN has not changed (its SHA-256 hash) in both the code and the built package, and refuses to publish otherwise. Setup.exe + `latest.yml` are uploaded to GitHub Releases; installed kiosks find them on their next check. The repository must be **public** (a private repo would require embedding a token in the app).
+- PIN leak guard: `npm install` sets git to use the hooks in `.githooks/`, which refuse a commit whose message or added lines contain the admin PIN (`scripts/pin-scan.mjs`); CI scans every tracked file the same way, and release notes mask it even inside a longer number.
 - Release checks: `npm run ship` runs the unit tests first, then after `build:win` runs the packaged app's self-test in a throwaway data folder (`-- --no-selftest` skips it on a machine without a GPU). Any failure reverts the version bump and publishes nothing. GitHub Actions CI also runs typecheck, tests and the web build on every push.
 - Service test: with `--selftest`, the `ICLP_UPDATE_URL` environment variable temporarily points the update source at an HTTP folder (`latest.yml` + Setup.exe); it is ignored in normal runs.
 
@@ -63,8 +64,8 @@ This guide covers Chrome kiosk mode, the fallback option to the desktop app.
 | `M` | Mute / unmute instantly (icon at bottom left) |
 | `Ctrl + Shift + A` | Hidden admin panel → admin PIN (5 clicks in 2 s in the top-right corner also open it) |
 | `Ctrl + Shift + Q` (or X) | Exit the app / kiosk → admin PIN + confirmation |
-| `Ctrl + Shift + Enter` | Staff approval: +1 play credit (when "Görevli onayı" / staff approval is on) |
-| `Ctrl + Shift + T` | Staff: next game gets Turbo Boost (stamp mode "Görevli verir" / given by staff) |
+| `Ctrl + Shift + Enter` | Staff approval: +1 play credit (when "Görevli onayı" / staff approval is on). Asks for the admin PIN on first use; after that it works without the PIN for 4 hours |
+| `Ctrl + Shift + T` | Staff: next game gets Turbo Boost (stamp mode "Görevli verir" / given by staff). Same PIN rule as `Ctrl + Shift + Enter` |
 | `Esc` | **Pause menu** (on every screen, including the demo flight): Oyuna Dön (resume) · Ses Aç/Kapat (sound on/off) · Ayarlar (settings, PIN) · Oyundan Çık (quit, PIN). While the menu is open the game/demo freezes; Esc again to continue. In the admin panel, Esc closes the panel and returns to the menu. |
 
 ### Kiosk protections
@@ -182,8 +183,8 @@ The fonts (Fredoka + Rubik) are bundled locally with `@fontsource`, including Tu
 | `Ctrl + Shift + A` | Hidden admin panel (asks for the PIN) |
 | 5 clicks in the top-right corner within 2 s | Admin panel (touch/mouse) |
 | `Ctrl + Shift + Q` (or X) | Exit the app / kiosk (PIN + confirmation) |
-| `Ctrl + Shift + Enter` | Staff approval: +1 play credit (when "Görevli onayı" / staff approval is on) |
-| `Ctrl + Shift + T` | Staff: next game gets Turbo Boost (2+ stamps; stamp mode "Görevli verir" / given by staff) |
+| `Ctrl + Shift + Enter` | Staff approval: +1 play credit (when "Görevli onayı" / staff approval is on). Asks for the admin PIN on first use; after that it works without the PIN for 4 hours |
+| `Ctrl + Shift + T` | Staff: next game gets Turbo Boost (2+ stamps; stamp mode "Görevli verir" / given by staff). Same PIN rule as `Ctrl + Shift + Enter` |
 | `M` | Mute / unmute instantly (status icon in the bottom-left corner) |
 | `Esc` | **Pause menu** (on every screen, including the demo flight): Oyuna Dön (resume) · Ses Aç/Kapat (sound on/off) · Ayarlar (settings, PIN) · Oyundan Çık (quit, PIN). While the menu is open the game/demo freezes; Esc again to continue. In the admin panel, Esc closes the panel and returns to the menu. |
 

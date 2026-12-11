@@ -324,7 +324,15 @@ function createWindow() {
     if (unresponsiveTimer) clearTimeout(unresponsiveTimer);
     unresponsiveTimer = setTimeout(() => {
       unresponsiveTimer = null;
-      if (win && !win.isDestroyed()) win.webContents.reload();
+      if (!win || win.isDestroyed()) return;
+      // donmuş sayfa reload() isteğini işleyemeyebilir: süreç sonlandırılır, render-process-gone →
+      // scheduleCrashReload artan beklemeyle yeniden yükler (sürekli donmada da döngü olmaz)
+      appLog('8 sn yanıt yok → sayfa süreci sonlandırılıyor');
+      try {
+        win.webContents.forcefullyCrashRenderer();
+      } catch {
+        win.webContents.reload();
+      }
     }, 8000);
   });
   // pencere kendiliğinden toparlanırsa bekleyen yeniden yüklemeyi iptal et

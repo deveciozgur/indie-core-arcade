@@ -3,6 +3,21 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Added
+- PIN leak guard for this public repository: git hooks (installed by `npm install`) refuse a commit whose message or added lines contain the admin PIN, and CI scans every tracked file.
+
+### Changed
+- Staff shortcuts `Ctrl + Shift + Enter` (+1 play credit) and `Ctrl + Shift + T` (Turbo Boost) now ask for the admin PIN on first use, then work without it for 4 hours (entering the settings PIN also unlocks them). A player who reaches the keyboard can no longer give themselves free plays or Turbo Boost.
+- The 3D scene stops rendering while the admin panel or a PIN pad is open (less GPU load behind the blurred panel).
+- Settings loaded from storage or a backup are checked field by field: wrong types fall back to the defaults, numbers are kept in a safe range and unknown options are rejected, so a damaged or hand-edited backup cannot lock up the game.
+
+### Fixed
+- Desktop app: a page that stays frozen for 8 s is now ended and reloaded with the crash backoff, instead of a reload request the frozen page might never process.
+- Player info screen: holding or repeating ENTER can no longer start the game twice.
+- Release notes now mask the admin PIN even when it appears inside a longer number.
+
+### Removed
+- `npm run release:win` and `PUBLISH_RELEASE.ps1`: they published without the tests, self-test and PIN checks. Use `npm run ship`.
 
 ## [1.1.20] - 2026-12-11
 ### Added

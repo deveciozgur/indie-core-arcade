@@ -232,3 +232,47 @@ describe('tam yedek', () => {
     expect(storage.getItem('ic-launchpad-muted')).toBe('1');
   });
 });
+
+describe('ayar doğrulama (bozuk / elle düzenlenmiş yedek)', () => {
+  it('yanlış türler varsayılana döner, sayılar aralığa sıkışır, bilinmeyen seçenek reddedilir', () => {
+    const bad = {
+      ...DEFAULT_SETTINGS,
+      ruleMode: 'x',
+      outOfStock: 42,
+      volume: 7,
+      graceMs: -3,
+      inputOffsetMs: 9999,
+      decisionMs: 'hızlı',
+      championFrom: 5,
+      requireApproval: 'evet',
+      stages: DEFAULT_SETTINGS.stages.map((s, i) => (i === 0 ? { ...s, stock: 'abc', toleranceMs: -5, winChance: 500, maxPerDay: 2.6 } : i === 1 ? null : s)),
+      backupPrize: { ...DEFAULT_SETTINGS.backupPrize, stock: -10 },
+    };
+    storage.setItem(SETTINGS_KEY, JSON.stringify(bad));
+    const s = loadSettings();
+    expect(s.ruleMode).toBe(DEFAULT_SETTINGS.ruleMode);
+    expect(s.outOfStock).toBe(DEFAULT_SETTINGS.outOfStock);
+    expect(s.volume).toBe(1);
+    expect(s.graceMs).toBe(0);
+    expect(s.inputOffsetMs).toBe(150);
+    expect(s.decisionMs).toBe(DEFAULT_SETTINGS.decisionMs);
+    expect(s.championFrom).toBe(DEFAULT_SETTINGS.championFrom);
+    expect(s.requireApproval).toBe(DEFAULT_SETTINGS.requireApproval);
+    expect(s.stages[0].stock).toBe(DEFAULT_SETTINGS.stages[0].stock);
+    expect(s.stages[0].toleranceMs).toBe(1);
+    expect(s.stages[0].winChance).toBe(100);
+    expect(s.stages[0].maxPerDay).toBe(3);
+    expect(s.stages[1]).toEqual(DEFAULT_SETTINGS.stages[1]);
+    expect(s.backupPrize.stock).toBe(0);
+  });
+
+  it('geçerli değerler ve isteğe bağlı görsel korunur', () => {
+    const ok = { ...DEFAULT_SETTINGS, ruleMode: 'risk', volume: 0.4, stages: DEFAULT_SETTINGS.stages.map((st, i) => (i === 2 ? { ...st, stock: 7, image: 'data:image/png;base64,AA' } : st)) };
+    storage.setItem(SETTINGS_KEY, JSON.stringify(ok));
+    const s = loadSettings();
+    expect(s.ruleMode).toBe('risk');
+    expect(s.volume).toBe(0.4);
+    expect(s.stages[2].stock).toBe(7);
+    expect(s.stages[2].image).toBe('data:image/png;base64,AA');
+  });
+});

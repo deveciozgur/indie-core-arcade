@@ -15,6 +15,8 @@ export function PlayerInfoScreen({ onStart, onCancel }: Props) {
 
   // açılıştan sonra 1.5 sn ENTER kilitli (tuş ezme koruması)
   const openedAt = useRef(performance.now());
+  // tek başlatma: basılı tutulan / art arda ENTER ikinci bir oyun başlatmasın
+  const done = useRef(false);
   useEffect(() => {
     inputRef.current?.focus();
     const down = (e: KeyboardEvent) => {
@@ -24,8 +26,12 @@ export function PlayerInfoScreen({ onStart, onCancel }: Props) {
       }
       if (e.key === 'Enter') {
         e.preventDefault();
+        if (e.repeat || done.current) return;
+        done.current = true;
         onStart({ name: name.trim().slice(0, 24), stamps });
       } else if (e.key === 'Escape') {
+        if (done.current) return;
+        done.current = true;
         onCancel();
       } else if (e.key === 'ArrowLeft') {
         setStamps((s) => Math.max(1, s - 1));

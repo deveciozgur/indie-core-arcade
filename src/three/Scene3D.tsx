@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -667,7 +667,8 @@ function FrameloopControl({ paused }: { paused: boolean }) {
 }
 
 /** Tam ekran gerçek zamanlı 3D sahne (HUD'un arkasında) */
-export function Scene3D({ settings, playing, paused = false }: { settings: Settings; playing: boolean; paused?: boolean }) {
+// App her durum değişikliğinde yeniden çizilir; sahne yalnızca kendi girdileri değişince güncellensin
+export const Scene3D = memo(function Scene3D({ settings, playing, paused = false }: { settings: Settings; playing: boolean; paused?: boolean }) {
   const cinematic = useCinematic();
   // WebGL2 yoksa (sürücü / kara liste) sahne kurulmaz: oyun HUD ile sürer, sonsuz yeniden yükleme döngüsü olmaz
   if (!webglAvailable()) return null;
@@ -707,4 +708,4 @@ export function Scene3D({ settings, playing, paused = false }: { settings: Setti
       <Effects />
     </Canvas>
   );
-}
+});

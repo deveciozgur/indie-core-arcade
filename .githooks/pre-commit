@@ -1,0 +1,3 @@
+#!/bin/sh
+# Commit'e eklenen satırlarda yönetici PIN'i olmasın (repo herkese açık)
+exec node scripts/pin-scan.mjs --staged

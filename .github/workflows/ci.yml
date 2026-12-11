@@ -29,6 +29,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # herkese açık depo: izlenen dosyalarda yönetici PIN'i olmasın (yalnızca SHA-256 özetiyle denetlenir)
+      - run: node scripts/pin-scan.mjs --tree
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

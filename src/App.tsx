@@ -31,7 +31,10 @@ import type { PlayLog, PlayerInfo, Settings } from './lib/types';
 /** initials: günün ilk 5'ine giren oyuncunun rumuz girişi (sonuç ekranından önce) */
 type Screen = 'attract' | 'info' | 'stamp' | 'game' | 'initials' | 'result';
 /** exitpin → exit: kiosk çıkışı (PIN + onay) */
-type AdminState = 'closed' | 'pin' | 'open' | 'exitpin' | 'exit' | 'exitnow';
+type AdminState = 'closed' | 'pin' | 'staffpin' | 'open' | 'exitpin' | 'exit' | 'exitnow';
+type StaffAction = 'credit' | 'turbo';
+/** Görevli kısayolları (Ctrl+Shift+Enter / T) son PIN girişinden sonra bu süre boyunca PIN sormaz (bir vardiya) */
+const STAFF_UNLOCK_MS = 4 * 3600_000;
 
 const CREDITS_KEY = 'ic-launchpad-credits';
 
@@ -71,6 +74,14 @@ export default function App() {
   const [staffTurbo, setStaffTurbo] = useState(false);
   const turboRef = useRef(false);
   const cornerClicks = useRef<number[]>([]);
+  // görevli kısayol kilidi: yalnızca bellekte (yeniden başlatınca ilk kullanımda yine PIN istenir)
+  const staffUntil = useRef(0);
+  const pendingStaff = useRef<StaffAction | null>(null);
+  const runStaff = useCallback((a: StaffAction) => {
+    if (a === 'credit') setCredits((c) => c + 1);
+    else setStaffTurbo((v) => !v);
+    audio.uiBlip();
+  }, []);
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -230,17 +241,18 @@ export default function App() {
         setAdmin((a) => (a === 'closed' ? 'exitpin' : a));
         return;
       }
-      // görevli: 2+ stamp gördü → sonraki oyun Turbo Boost (stamp modu "staff" iken)
-      if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) {
+      // görevli kısayolları: Ctrl+Shift+T (2+ stamp → sonraki oyun Turbo Boost, stamp modu "staff" iken) ve
+      // Ctrl+Shift+Enter (+1 oyun hakkı). Oyuncu klavyeye ulaşırsa kendine hak/turbo veremesin: son PIN girişinden
+      // 4 saat sonra (veya uygulama yeniden başlayınca) ilk kullanımda PIN istenir, sonra işlem uygulanır.
+      const staff: StaffAction | null = e.ctrlKey && e.shiftKey ? (e.key === 'T' || e.key === 't' ? 'turbo' : e.key === 'Enter' ? 'credit' : null) : null;
+      if (staff) {
         e.preventDefault();
-        setStaffTurbo((v) => !v);
-        audio.uiBlip();
-        return;
-      }
-      if (e.ctrlKey && e.shiftKey && e.key === 'Enter') {
-        e.preventDefault();
-        setCredits((c) => c + 1);
-        audio.uiBlip();
+        if (e.repeat) return;
+        if (performance.now() < staffUntil.current) runStaff(staff);
+        else if (admin === 'closed') {
+          pendingStaff.current = staff;
+          setAdmin('staffpin');
+        }
         return;
       }
       // M: hızlı susturma (metin alanına yazarken devre dışı)
@@ -256,7 +268,8 @@ export default function App() {
         e.stopImmediatePropagation(); // seçim/oyun ekranlarının kendi ESC dinleyicilerine gitmesin
         if (admin === 'open') setAdmin('closed'); // panel kapanır → (duraklatılmışsa) menüye dönülür
         else if (admin === 'closed') setPaused((p) => !p);
-        else if (admin === 'pin' || admin === 'exitpin' || admin === 'exit') {
+        else if (admin === 'pin' || admin === 'staffpin' || admin === 'exitpin' || admin === 'exit') {
+          pendingStaff.current = null;
           // PIN / çıkış onayı: ESC = vazgeç (menüden açıldıysa menüye, değilse oyuna/ekrana dönülür)
           exitDirect.current = false;
           exitPin.current = '';
@@ -289,13 +302,13 @@ export default function App() {
       window.removeEventListener('keydown', down);
       window.removeEventListener('pointerdown', unlock);
     };
-  }, [admin, screen, credits, startGame, staffTurbo]);
+  }, [admin, screen, credits, startGame, staffTurbo, runStaff]);
 
   // 20 sn hareketsizlikte giriş/seçim ekranlarından bekleme ekranına dön; yönetici paneli de terk edilirse kapanır
   useEffect(() => {
     const iv = setInterval(() => {
       const idle = performance.now() - lastActivity.current;
-      if (admin === 'pin' && idle > 20_000) setAdmin('closed');
+      if ((admin === 'pin' || admin === 'staffpin') && idle > 20_000) setAdmin('closed');
       if (admin === 'open' && idle > 120_000) setAdmin('closed');
       if ((admin === 'exitpin' || admin === 'exit' || admin === 'exitnow') && idle > 20_000) setAdmin('closed');
       if (admin !== 'closed') return;
@@ -347,7 +360,8 @@ export default function App() {
   return (
     <ScaledStage>
       {/* tam ekran gerçek zamanlı 3D sahne (HUD arkasında) */}
-      <Scene3D settings={settings} playing={playing || demoOn} paused={paused} />
+      {/* yönetici / PIN katmanı açıkken sahne çizimi durur (arkada donmuş kare; bulanık arka plan GPU'yu yormaz) */}
+      <Scene3D settings={settings} playing={playing || demoOn} paused={paused || admin !== 'closed'} />
 
       <LeftPanel settings={settings} logs={logs} inGame={playing} progress={progress} />
 
@@ -422,7 +436,32 @@ export default function App() {
       {/* gizli köşe: 2 sn içinde 5 tık */}
       <div className="absolute right-0 top-0 z-30 h-[120px] w-[120px]" onMouseDown={onCornerClick} />
 
-      {admin === 'pin' && <PinPad title="Ayarlar İçin PIN Girin" onSuccess={() => setAdmin('open')} onCancel={() => setAdmin('closed')} />}
+      {admin === 'pin' && (
+        <PinPad
+          title="Ayarlar İçin PIN Girin"
+          onSuccess={() => {
+            staffUntil.current = performance.now() + STAFF_UNLOCK_MS;
+            setAdmin('open');
+          }}
+          onCancel={() => setAdmin('closed')}
+        />
+      )}
+      {admin === 'staffpin' && (
+        <PinPad
+          title={pendingStaff.current === 'turbo' ? 'Turbo Boost İçin PIN Girin' : 'Oyun Hakkı İçin PIN Girin'}
+          onSuccess={() => {
+            staffUntil.current = performance.now() + STAFF_UNLOCK_MS;
+            const a = pendingStaff.current;
+            pendingStaff.current = null;
+            if (a) runStaff(a);
+            setAdmin('closed');
+          }}
+          onCancel={() => {
+            pendingStaff.current = null;
+            setAdmin('closed');
+          }}
+        />
+      )}
       {admin === 'open' && (
         <AdminPanel
           settings={settings}
