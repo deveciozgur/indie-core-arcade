@@ -3,6 +3,8 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+
+## [1.1.21] - 2026-12-11
 ### Added
 - PIN leak guard for this public repository: git hooks (installed by `npm install`) refuse a commit whose message or added lines contain the admin PIN, and CI scans every tracked file.
 
