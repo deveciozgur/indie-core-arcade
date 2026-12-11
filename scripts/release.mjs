@@ -7,16 +7,18 @@
  *   npm run ship -- --major      → major +1   (1.1.7 → 2.0.0)
  *   npm run ship -- 1.3.0        → belirli sürüm
  *   npm run ship -- --dry-run    → hiçbir şeyi değiştirmeden planı göster
+ *   npm run ship -- --no-selftest → paket self-testini atla (GPU'su olmayan makine; önerilmez)
  *
  * Ön kontrol: yönetici PIN'inin SHA-256 özeti beklenen sabit değer olmalı (kod + derlenen paket); değilse yayın yapılmaz.
- * Adımlar: ön kontroller → sürümü yükselt → npm run build:win → dosyaları doğrula
- *          → commit "chore(release): vX.Y.Z" + tag → push → gh release create (Latest) → yayını doğrula
- * Derleme başarısız olursa package.json geri alınır; commit / tag / push yapılmaz.
+ * Adımlar: ön kontroller → birim testleri (npm test) → sürümü yükselt → npm run build:win (tsc dahil) → dosyaları doğrula
+ *          → paketlenmiş uygulamanın self-testi (release/win-unpacked, ayrı veri klasörü) → commit "chore(release): vX.Y.Z" + tag → push → gh release create (Latest) → yayını doğrula
+ * Test, derleme, doğrulama veya self-test başarısız olursa package.json geri alınır; commit / tag / push yapılmaz.
  * Kurulu kiosklar yeni sürümü electron-updater ile bulur (açılıştan 3 sn sonra, 4 saatte bir veya "Güncellemeleri Denetle").
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -55,6 +57,7 @@ const npm = (args) => {
 // ── argümanlar ─────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2);
 const dryRun = argv.includes('--dry-run');
+const skipSelfTest = argv.includes('--no-selftest');
 const bump = argv.includes('--major') ? 'major' : argv.includes('--minor') ? 'minor' : 'patch';
 const explicit = argv.find((a) => /^\d+\.\d+\.\d+$/.test(a));
 
@@ -121,38 +124,82 @@ if (dryRun) {
   process.exit(0);
 }
 
-// ── 3) sürümü yaz + derle ──────────────────────────────────────────────────
+// ── 3) testler: kırık mantık kiosklara gitmesin (OTA ile geri alınamaz: allowDowngrade kapalı) ──────
+step('Birim testleri (npm test)');
+if (!npm(['test'])) fail('Testler başarısız. Hiçbir şey değiştirilmedi / yayınlanmadı.', 'npm test');
+ok('Testler geçti');
+
+// ── 4) sürümü yaz + derle ──────────────────────────────────────────────────
+// bu noktadan sonra her hata sürüm yükseltmesini geri alır
+const failRevert = (s, hint) => {
+  tryRun('git', ['checkout', '--', 'package.json', 'package-lock.json']);
+  fail(`${s} Sürüm geri alındı; hiçbir şey commit edilmedi / yayınlanmadı.`, hint);
+};
 step(`Sürüm ${next} yazılıyor`);
 if (!npm(['version', next, '--no-git-tag-version', '--allow-same-version'])) fail('npm version başarısız.');
 ok('package.json + package-lock.json güncellendi');
 
 step('Windows kurulum paketi derleniyor (npm run build:win)');
-if (!npm(['run', 'build:win'])) {
-  tryRun('git', ['checkout', '--', 'package.json', 'package-lock.json']);
-  fail('Derleme başarısız; sürüm geri alındı. Hiçbir şey commit edilmedi / yayınlanmadı.');
-}
+if (!npm(['run', 'build:win'])) failRevert('Derleme başarısız.');
 
-// ── 4) dosyaları doğrula ───────────────────────────────────────────────────
+// ── 5) dosyaları doğrula ───────────────────────────────────────────────────
 step('Yayın dosyaları doğrulanıyor');
 const exe = `release/IndieCore-Launchpad-Setup-${next}.exe`;
 const files = [exe, `${exe}.blockmap`, 'release/latest.yml'];
-for (const f of files) if (!existsSync(f)) fail(`Eksik dosya: ${f}`);
+for (const f of files) if (!existsSync(f)) failRevert(`Eksik dosya: ${f}.`);
 const yml = readFileSync('release/latest.yml', 'utf8');
 const sha = createHash('sha512').update(readFileSync(exe)).digest('base64');
-if (!yml.includes(`version: ${next}`) || !yml.includes(sha)) fail('latest.yml, kurulum dosyasıyla eşleşmiyor.');
+if (!yml.includes(`version: ${next}`) || !yml.includes(sha)) failRevert('latest.yml, kurulum dosyasıyla eşleşmiyor.');
 let builtHash = '';
 try {
   builtHash = String(JSON.parse(readFileSync('dist/admin-pin.json', 'utf8')).sha256);
 } catch {
   /* aşağıda hata verilir */
 }
-if (builtHash !== FIXED_PIN_SHA256) {
-  tryRun('git', ['checkout', '--', 'package.json', 'package-lock.json']);
-  fail("Derlenen paketteki PIN özeti beklenen değer değil (dist/admin-pin.json). Yayın durduruldu, sürüm geri alındı.");
-}
+if (builtHash !== FIXED_PIN_SHA256) failRevert('Derlenen paketteki PIN özeti beklenen değer değil (dist/admin-pin.json).');
 ok('Setup.exe + .blockmap + latest.yml hazır (sha512 eşleşti) · paketteki PIN özeti doğru');
 
-// ── 5) commit + tag + push ─────────────────────────────────────────────────
+// ── 6) paketlenmiş uygulamanın self-testi ──────────────────────────────────
+// Kurulu kiosk verisine dokunmadan (geçici APPDATA + user-data-dir): WebGL2, yazı tipleri, demo, rozet, köprü,
+// yanlış PIN reddi, ESC menüsü. Güncelleme adresi verilmez (ağ yok, kurulum yok).
+if (skipSelfTest) {
+  console.log(`${C.y}  ! Self-test atlandı (--no-selftest).${C.x}`);
+} else {
+  step('Paketlenmiş uygulama self-testi (release/win-unpacked)');
+  const exePath = path.join(ROOT, 'release', 'win-unpacked', 'IndieCoreLaunchpad.exe');
+  if (!existsSync(exePath)) failRevert(`Paketlenmiş uygulama bulunamadı: ${exePath}.`);
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'iclp-selftest-'));
+  const outDir = path.join(tmp, 'out');
+  const userData = path.join(tmp, 'appdata', 'Indie Core Launchpad');
+  // uygulama klasör oluşturmaz: rapor ve veri klasörleri önceden açılır
+  mkdirSync(outDir, { recursive: true });
+  mkdirSync(userData, { recursive: true });
+  const env = { ...process.env, APPDATA: path.join(tmp, 'appdata') };
+  delete env.ICLP_UPDATE_URL;
+  delete env.ICLP_SELFTEST_PIN;
+  delete env.ELECTRON_RUN_AS_NODE;
+  const st = spawnSync(exePath, [`--selftest=${outDir}`, `--user-data-dir=${userData}`], { env, stdio: 'ignore', timeout: 120_000 });
+  let rep = null;
+  try {
+    rep = JSON.parse(readFileSync(path.join(outDir, 'selftest.json'), 'utf8'));
+  } catch {
+    /* aşağıda hata verilir */
+  }
+  try {
+    rmSync(tmp, { recursive: true, force: true });
+  } catch {
+    /* geçici klasör sonra temizlenir */
+  }
+  if (!rep) failRevert(`Self-test raporu yazılmadı (çıkış: ${st.status ?? st.error?.message ?? 'zaman aşımı'}).`, 'npm run ship -- --no-selftest  (yalnızca GPU olmayan makinede)');
+  const must = ['webgl2', 'fontsOk', 'demoOverlay', 'badge', 'bridge', 'trustedBridge', 'wrongPinRejected', 'escOpensPauseMenu', 'escClosesPauseMenu'];
+  const bad = must.filter((k) => rep[k] !== true);
+  if (rep.version !== next) bad.push(`version=${rep.version}`);
+  if (rep.error) bad.push(`error=${rep.error}`);
+  if (bad.length) failRevert(`Self-test başarısız: ${bad.join(', ')}.`);
+  ok(`Self-test geçti (${must.length} kontrol · ${rep.gpu ?? 'GPU ?'})`);
+}
+
+// ── 7) commit + tag + push ─────────────────────────────────────────────────
 step('Commit, etiket ve push');
 const prevTag = latestRelease ?? localTags.sort(cmp).at(-1);
 run('git', ['add', 'package.json', 'package-lock.json']);
@@ -167,7 +214,7 @@ try {
 }
 ok(`chore(release): v${next} · tag v${next} → origin`);
 
-// ── 6) GitHub Release ──────────────────────────────────────────────────────
+// ── 8) GitHub Release ──────────────────────────────────────────────────────
 step(`GitHub Release oluşturuluyor (${REPO})`);
 const changes = prevTag ? tryRun('git', ['log', `${prevTag}..HEAD~1`, '--pretty=format:- %s']) : '';
 const notes = `Indie Core Launchpad v${next}\n\n${changes || '- İyileştirmeler ve düzeltmeler'}\n\nKurulu kiosklar bu sürümü otomatik güncelleme ile alır (Ayarlar → Sistem → Güncellemeleri Denetle). Yeni kurulum: IndieCore-Launchpad-Setup-${next}.exe`;
@@ -176,7 +223,7 @@ const safeNotes = notes.replace(/\b\d{4}\b/g, (m) => (createHash('sha256').updat
 const r = spawnSync(GH, ['release', 'create', `v${next}`, '--repo', REPO, '--verify-tag', '--latest', '--title', `Indie Core Launchpad v${next}`, '--notes', safeNotes, ...files], { stdio: 'inherit' });
 if (r.status !== 0) fail('gh release create başarısız.', `Dosyalar hazır; tekrar: gh release create v${next} --repo ${REPO} --verify-tag ${files.join(' ')}`);
 
-// ── 7) yayını doğrula (GitHub önbelleği ~1 dk sürebilir) ───────────────────
+// ── 9) yayını doğrula (GitHub önbelleği ~1 dk sürebilir) ───────────────────
 step('Yayın doğrulanıyor');
 const url = `https://github.com/${REPO}/releases/tag/v${next}`;
 let live = false;

@@ -67,6 +67,8 @@ export interface Settings {
   championFrom: 0 | 7 | 8;
   /** Masaüstü: indirilen güncelleme bekleme ekranında (oyun yokken) otomatik kurulsun mu (varsayılan: hayır, yönetici onaylı) */
   autoApplyUpdate: boolean;
+  /** Masaüstü: Windows açılışında uygulama otomatik başlasın (yeniden başlatma / elektrik kesintisi sonrası) */
+  autoStart: boolean;
   volume: number;
   /** Geç basma toleransı üst sınırı (ms, 0 = kapalı). Durak toleransının %25'ini aşmaz; stok/limit engeli ve micro-slip'te uygulanmaz */
   graceMs: number;

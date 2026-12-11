@@ -7,6 +7,7 @@ import { sceneBus } from '../game/bus';
 import { frame } from '../three/frame';
 import { Prize3D } from '../three/Prize3D';
 import { PrizeIcon } from './PrizeIcon';
+import { webglAvailable } from '../lib/recovery';
 
 interface Props {
   settings: Settings;
@@ -192,7 +193,7 @@ export function ResultScreen({ settings, log, onDone, paused = false }: Props & 
                   className="grid h-[230px] w-[230px] shrink-0 place-items-center rounded-full"
                   style={{ background: gold ? 'radial-gradient(circle, #fff3b0, #ffd32a)' : 'radial-gradient(circle, #ffffff, #e0e7ff)', boxShadow: `0 10px 0 ${edge}` }}
                 >
-                  {!stage.image && stage.icon === DEFAULT_STAGES[log.prizeStage! - 1]?.icon ? <Prize3D index={log.prizeStage! - 1} size={250} pedestal={log.prizeStage === 8} speed={0.9} /> : <PrizeIcon stage={stage} index={log.prizeStage! - 1} size={170} />}
+                  {webglAvailable() && !stage.image && stage.icon === DEFAULT_STAGES[log.prizeStage! - 1]?.icon ? <Prize3D index={log.prizeStage! - 1} size={250} pedestal={log.prizeStage === 8} speed={0.9} /> : <PrizeIcon stage={stage} index={log.prizeStage! - 1} size={170} />}
                 </motion.div>
                 <div className="min-w-0 max-w-[600px] text-left">
                   <div className="inline-block rounded-full bg-[#eef1fb] px-4 py-1 font-display text-[20px] font-bold text-ink/60">{log.backup ? 'Durak ödülü tükendi · yedek ödül' : `Durak ${log.prizeStage} ödülü`}</div>

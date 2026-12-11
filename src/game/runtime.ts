@@ -1,3 +1,4 @@
+import { ledgerNow } from '../lib/clock';
 import { cooldownLeftMs, isPrizeAvailable, loadLogs, resolvePrize } from '../lib/store';
 import type { PlayLog, PlayerInfo, Settings } from '../lib/types';
 import type { GameResult, StageRuntime } from './engine';
@@ -54,7 +55,7 @@ export function settleResult(settings: Settings, result: GameResult, player: Pla
   }
   const log: PlayLog = {
     id: shortId(),
-    ts: Date.now(),
+    ts: ledgerNow(), // saat geri alınsa da loglar zaman sırasında kalır (limitler buna dayanır)
     player: player?.name ?? '',
     stamps: player?.stamps ?? 0,
     passed: result.passed,

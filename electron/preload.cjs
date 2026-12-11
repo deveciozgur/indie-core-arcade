@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld('kioskApp', {
   getUpdateStatus: () => ipcRenderer.invoke('get-update-status'),
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   installUpdate: () => ipcRenderer.invoke('install-update-now'),
+  /** Windows açılışında otomatik başlat (yalnızca kurulu uygulamada etkili) */
+  setAutoStart: (on) => ipcRenderer.invoke('set-auto-start', on === true),
+  /** app.log'a kısa bir satır yaz */
+  log: (msg) => ipcRenderer.invoke('kiosk:log', String(msg)),
   onUpdateStatus: (cb) => {
     const h = (_e, s) => cb(s);
     ipcRenderer.on('update-status', h);

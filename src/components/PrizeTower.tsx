@@ -7,6 +7,7 @@ import type { Progress } from './GameScreen';
 import { DEFAULT_STAGES } from '../lib/defaults';
 import { Prize3D } from '../three/Prize3D';
 import { PrizeIcon } from './PrizeIcon';
+import { webglAvailable } from '../lib/recovery';
 
 interface Props {
   settings: Settings;
@@ -142,7 +143,7 @@ export function PrizeTower({ settings, logs, progress, inGame }: Props) {
                         <circle cx="22" cy="17" r="3" fill="#ffd32a" />
                       </svg>
                     )}
-                    {top && !st.image && st.icon === DEFAULT_STAGES[i]?.icon ? <Prize3D index={i} size={96} pedestal speed={0.7} /> : <PrizeIcon stage={st} index={i} size={top ? 76 : 56} />}
+                    {top && webglAvailable() && !st.image && st.icon === DEFAULT_STAGES[i]?.icon ? <Prize3D index={i} size={96} pedestal speed={0.7} /> : <PrizeIcon stage={st} index={i} size={top ? 76 : 56} />}
                   </div>
                   <div className="relative min-w-0 flex-1">
                     <div className={`font-display font-bold leading-[1.05] line-clamp-2 ${top ? 'text-[34px] text-ink' : 'text-[22px] text-ink'} ${out ? 'line-through decoration-coral decoration-[3px] opacity-45' : ''}`}>{st.prize}</div>

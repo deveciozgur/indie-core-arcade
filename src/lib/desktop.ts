@@ -20,6 +20,9 @@ interface KioskApp {
   getUpdateStatus: () => Promise<UpdateStatus | null>;
   checkForUpdates: () => Promise<boolean>;
   installUpdate: () => Promise<boolean>;
+  /** kurulu uygulamada uygulanan değer; geliştirme / servis testinde null */
+  setAutoStart: (on: boolean) => Promise<boolean | null>;
+  log: (msg: string) => Promise<boolean>;
   onUpdateStatus: (cb: (s: UpdateStatus) => void) => () => void;
 }
 

@@ -81,6 +81,10 @@ export default function App() {
   }, []);
 
   useEffect(() => audio.setVolume(settings.volume), [settings.volume]);
+  // Windows açılışında otomatik başlatma (masaüstü uygulaması; ana süreç yalnızca kurulu uygulamada uygular)
+  useEffect(() => {
+    if (desktop) void desktop.setAutoStart(settings.autoStart).catch(() => {});
+  }, [settings.autoStart]);
   // Grafik Modu (Sinematik / Standart) → 3D sahne kalite durumu
   useEffect(() => setGraphicsMode(settings.graphicsMode), [settings.graphicsMode]);
   // FPS koruması, tam ekran bulanık üst katmanlar (yönetici paneli / PIN / ESC menüsü) açıkken ölçüm yapmaz

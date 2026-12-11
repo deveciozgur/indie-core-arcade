@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } fr
 import { resetLeaderboard, subscribeLeaderboard, todayTop, type LeaderEntry } from '../lib/leaderboard';
 import { audio } from '../lib/audio';
 import { DEFAULT_STAGES } from '../lib/defaults';
-import { acknowledgeStorageFault, clearLogs, downloadFullBackup, exportCSV, exportJSON, getStorageError, getStorageFault, hasPendingWrite, isPrizeAvailable, parseFullBackup, recoverPendingWrite, restoreFullBackup, storageUsage, subscribeStorage, winsSince } from '../lib/store';
+import { ledgerClock, ledgerNow } from '../lib/clock';
+import { acknowledgeStorageFault, clearLogs, downloadFullBackup, exportCSV, exportJSON, getStorageError, getStorageFault, hasPendingWrite, isPrizeAvailable, parseFullBackup, recoverPendingWrite, restoreFullBackup, startOfToday, storageUsage, subscribeStorage, winsSince } from '../lib/store';
 import type { PlayLog, Settings, StageConfig } from '../lib/types';
 import { MAX_INPUT_OFFSET } from '../game/engine';
 import { quality, resetGuard, useCinematic } from '../three/quality';
@@ -164,10 +165,8 @@ export function AdminPanel({ settings, logs, credits, onChange, onLogsCleared, o
               </div>
               {settings.stages.map((st, i) => {
                 const avail = isPrizeAvailable(settings, logs, i + 1);
-                const dayStart = new Date();
-                dayStart.setHours(0, 0, 0, 0);
-                const wonToday = winsSince(logs, i + 1, dayStart.getTime());
-                const wonHour = winsSince(logs, i + 1, Date.now() - 3600_000);
+                const wonToday = winsSince(logs, i + 1, startOfToday());
+                const wonHour = winsSince(logs, i + 1, ledgerNow() - 3600_000);
                 return (
                   <div key={i} className={`grid grid-cols-[50px_90px_1fr_100px_120px_120px_110px_100px_100px_140px] gap-3 items-center px-2 py-3 border-b border-white/5 ${i === 7 ? 'bg-neon-gold/5' : ''}`}>
                     <div className={`text-[26px] font-bold italic ${i === 7 ? 'text-neon-gold' : 'text-neon-blue'}`}>{i + 1}</div>
@@ -686,8 +685,9 @@ function LeaderboardAdmin() {
 function StorageWarning() {
   const err = useSyncExternalStore(subscribeStorage, getStorageError);
   const fault = useSyncExternalStore(subscribeStorage, getStorageFault);
+  const clock = useSyncExternalStore(ledgerClock.subscribe, ledgerClock.getWarning);
   const [note, setNote] = useState('');
-  if (!err && !fault) return null;
+  if (!err && !fault && !clock) return null;
   const pending = !!fault && hasPendingWrite();
   return (
     <div className="bg-neon-red px-8 py-2 text-[16px] font-bold text-white">
@@ -715,6 +715,7 @@ function StorageWarning() {
         </div>
       )}
       {err && <div>⚠ {err}</div>}
+      {clock && <div>🕒 {clock}</div>}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { frame } from '../three/frame';
 import { Prize3D } from '../three/Prize3D';
 import { PinPad } from './PinPad';
 import { PrizeIcon } from './PrizeIcon';
+import { webglAvailable } from '../lib/recovery';
 
 interface Props {
   settings: Settings;
@@ -69,7 +70,7 @@ export function ChampionScreen({ settings, log, onDone }: Props) {
     return () => clearTimeout(t);
   }, [gate]);
 
-  const showModel = !stage.image && stage.icon === DEFAULT_STAGES[idx]?.icon;
+  const showModel = webglAvailable() && !stage.image && stage.icon === DEFAULT_STAGES[idx]?.icon;
 
   return (
     <div className="absolute inset-0 z-20 overflow-hidden" style={{ background: 'radial-gradient(ellipse at 50% 50%, rgba(30,27,75,0.15), rgba(12,10,40,0.7))' }}>

@@ -55,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   resultTimeoutSec: 8,
   championFrom: 7,
   autoApplyUpdate: false,
+  autoStart: true,
   volume: 0.8,
   attractSound: true,
   graceMs: 18,

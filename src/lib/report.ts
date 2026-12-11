@@ -1,3 +1,4 @@
+import { csvCell } from './csv';
 import { download, stamp } from './store';
 import type { PlayLog, Settings } from './types';
 
@@ -73,10 +74,7 @@ export const daysWithPlays = (logs: PlayLog[]) => [...new Set(logs.map((l) => da
 // ------------------------------------------------------------------ CSV
 // Türkçe Excel noktalı virgülü ayraç, virgülü ondalık işareti olarak bekler.
 const SEP = ';';
-const cell = (v: unknown) => {
-  const s = v === null || v === undefined ? '' : String(v);
-  return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
+const cell = (v: unknown) => csvCell(v, SEP);
 const row = (...cols: unknown[]) => cols.map(cell).join(SEP);
 const dec = (n: number, d = 2) => n.toFixed(d).replace('.', ',');
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { webglAvailable } from '../lib/recovery';
 import { buildPedestal, buildPrize } from './prizes';
 import { StudioEnv } from './Scene3D';
 
@@ -49,6 +50,8 @@ function Spinner({ index, pedestal, speed }: { index: number; pedestal: boolean;
 
 /** Kendi küçük canvas'ında yavaşça dönen 3D ödül modeli (PS5 kartı ve zafer ekranı) */
 export function Prize3D({ index, size, pedestal = false, speed = 0.6 }: { index: number; size: number; pedestal?: boolean; speed?: number }) {
+  // WebGL2 yoksa boş yer tutucu (yerleşim bozulmaz)
+  if (!webglAvailable()) return <div style={{ width: size, height: size }} className="shrink-0" />;
   return (
     <div style={{ width: size, height: size }} className="shrink-0">
       <Canvas resize={{ offsetSize: true }} dpr={[1, 1.5]} gl={{ antialias: true, alpha: true, toneMapping: THREE.ACESFilmicToneMapping }} camera={{ fov: 30, position: [0, pedestal ? 0.35 : 0.2, pedestal ? 5.6 : 4.6] }} style={{ pointerEvents: 'none' }}>

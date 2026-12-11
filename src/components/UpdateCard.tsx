@@ -80,6 +80,13 @@ export function UpdateCard({ settings, onChange }: { settings: Settings; onChang
               <span className="block text-white/45 text-[13px]">Kapalıyken yalnızca yukarıdaki butonla veya uygulamadan PIN ile çıkıldığında kurulur. Oyun / Şampiyon ekranı sırasında asla yeniden başlamaz.</span>
             </span>
           </label>
+          <label className="flex cursor-pointer items-center gap-3 pt-1 text-[15px]">
+            <input type="checkbox" className="h-5 w-5 accent-[#2ed573]" checked={settings.autoStart} onChange={(e) => onChange({ ...settings, autoStart: e.target.checked })} />
+            <span>
+              <b>Windows açılışında</b> otomatik başlat
+              <span className="block text-white/45 text-[13px]">Windows güncellemesi, yeniden başlatma veya elektrik kesintisinden sonra oyun kendiliğinden açılır. Kiosk bilgisayarı otomatik oturum açacak şekilde ayarlanmalıdır.</span>
+            </span>
+          </label>
         </>
       )}
     </div>

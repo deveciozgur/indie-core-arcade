@@ -3,6 +3,20 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Added
+- Desktop app: the game now starts automatically when Windows starts, so the kiosk comes back by itself after a reboot, a Windows update or a power cut. It can be turned off in Admin → Sistem → Yazılım Güncelleme (software update) → "Windows açılışında otomatik başlat" (start with Windows). For this to work unattended, the kiosk PC must sign in to Windows automatically.
+- Admin warning when the computer clock looks wrong (set back since the last game, or changed while the app is running).
+- Releases: `npm run ship` now runs the unit tests before building and runs the packaged app's self-test (WebGL, fonts, demo, PIN bridge, pause menu) before publishing. It uses a throwaway data folder, so the installed kiosk's data is never touched. `-- --no-selftest` skips the self-test on a machine without a GPU.
+- GitHub Actions CI: typecheck, unit tests and web build on every push and pull request.
+
+### Changed
+- Prize limits and the big-prize time lock no longer depend on the computer clock alone. Setting the clock back (or a dead CMOS battery) can no longer reopen daily/hourly limits or end the big-prize lock early, and a clock moved forward while the app runs is ignored. Limits now count every log, not just the newest run of logs in time order.
+- After a crash, the "Roket bakımda" (rocket under maintenance) screen waits longer each time the error repeats (3 s, then 6 s, 12 s … up to 60 s) instead of reloading every 3 s forever, and asks players to call staff.
+
+### Fixed
+- On a computer where WebGL2 cannot start (graphics driver or blocklist), the app no longer reloads in an endless loop. The game runs without the 3D scene, the prize screens show the prize icons, and the problem is written to `app.log`.
+- CSV exports (event report and log export): cells starting with `=`, `+`, `-` or `@` (for example a player name) are now prefixed with `'`, so Excel can no longer run them as formulas.
+- `npm run ship` now also reverts the version bump when an asset is missing or `latest.yml` does not match.
 
 ## [1.1.19] - 2026-12-11
 ### Fixed

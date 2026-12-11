@@ -461,6 +461,25 @@ ipcMain.handle('check-for-updates', (e) => {
 });
 ipcMain.handle('install-update-now', (e) => (fromApp(e) ? installUpdateNow() : false));
 
+// Windows açılışında otomatik başlatma (Admin → Sistem). Yalnızca kurulu uygulamada; servis testi ve geliştirme
+// modunda kayıt defterine dokunulmaz. Güncelleme sonrası yeniden başlatma / elektrik kesintisinde kiosk masaüstünde kalmasın.
+ipcMain.handle('set-auto-start', (e, on) => {
+  if (!fromApp(e) || !app.isPackaged || selfTestDir) return null;
+  const want = on === true;
+  if (app.getLoginItemSettings().openAtLogin !== want) {
+    app.setLoginItemSettings({ openAtLogin: want });
+    appLog(`Windows açılışında başlat: ${want ? 'açık' : 'kapalı'}`);
+  }
+  return want;
+});
+
+// Arayüzden app.log'a kısa satır (örn. WebGL açılamadı, hata ekranı); uzunluk sınırlı
+ipcMain.handle('kiosk:log', (e, msg) => {
+  if (!fromApp(e)) return false;
+  appLog(`arayüz: ${String(msg).replace(/[\r\n]+/g, ' ').slice(0, 300)}`);
+  return true;
+});
+
 app.on('second-instance', () => {
   if (!win) return;
   if (win.isMinimized()) win.restore();

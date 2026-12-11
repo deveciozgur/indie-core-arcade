@@ -1,4 +1,6 @@
 import { BRANDING_VERSION, DEFAULT_SETTINGS, STAGE_COUNT } from './defaults';
+import { ledgerNow } from './clock';
+import { csvCell } from './csv';
 import { exportLeaderboard, importLeaderboard } from './leaderboard';
 import type { PlayLog, Settings, StageConfig } from './types';
 
@@ -330,43 +332,57 @@ export function clearLogs() {
   return ok;
 }
 
-/** Verilen durak için son X ms içinde kazanılan ödül sayısı */
+/**
+ * Verilen durak için `since` anından bu yana kazanılan ödül sayısı.
+ * Tüm loglar taranır (sıralı oldukları varsayılmaz: yedekten gelen / saat değişikliğinden kalan kayıtlar
+ * sırasız olabilir; erken çıkış eskiden kazanımları eksik saydırıyordu). 50 bin log için birkaç ms.
+ */
 export function winsSince(logs: PlayLog[], stageNo: number, since: number) {
   let n = 0;
-  for (let i = logs.length - 1; i >= 0; i--) {
+  for (let i = 0; i < logs.length; i++) {
     const l = logs[i];
-    if (l.ts < since) break;
-    if (l.prizeStage === stageNo) n++;
+    if (l.prizeStage === stageNo && l.ts >= since) n++;
   }
   return n;
 }
 
-function startOfToday() {
-  const d = new Date();
+/** Ödül defteri saatine göre bugünün başlangıcı (yerel gece yarısı) */
+export function startOfToday(now = ledgerNow()) {
+  const d = new Date(now);
   d.setHours(0, 0, 0, 0);
   return d.getTime();
 }
 
 /** Büyük ödül zaman kilidi (Durak 7 ve 8): son kazanımdan beri kalan süre (ms), kilit yoksa 0 */
-export function cooldownLeftMs(settings: Settings, logs: PlayLog[], stageNo: number, now = Date.now()) {
+export function cooldownLeftMs(settings: Settings, logs: PlayLog[], stageNo: number, now = ledgerNow()) {
   const min = settings.bigCooldownMin ?? 0;
   if (min <= 0 || stageNo < 7) return 0;
-  for (let i = logs.length - 1; i >= 0; i--) {
+  let last = -Infinity;
+  for (let i = 0; i < logs.length; i++) {
     const l = logs[i];
-    if (now - l.ts > min * 60_000) break;
-    if (l.prizeStage === stageNo) return Math.max(0, min * 60_000 - (now - l.ts));
+    if (l.prizeStage === stageNo && l.ts > last) last = l.ts;
   }
-  return 0;
+  if (last === -Infinity) return 0;
+  // gelecekte görünen kazanım (saat geri alınmış): geçen süre 0 sayılır, kilit en fazla `min` dakika sürer
+  const elapsed = Math.max(0, now - last);
+  return Math.max(0, min * 60_000 - elapsed);
 }
 
 /** Ödül şu an verilebilir mi? (stok + günlük/saatlik limit + büyük ödül zaman kilidi) */
-export function isPrizeAvailable(settings: Settings, logs: PlayLog[], stageNo: number) {
+export function isPrizeAvailable(settings: Settings, logs: PlayLog[], stageNo: number, now = ledgerNow()) {
   const st = settings.stages[stageNo - 1];
   if (!st || st.stock <= 0) return false;
-  if (cooldownLeftMs(settings, logs, stageNo) > 0) return false;
-  if (st.maxPerDay > 0 && winsSince(logs, stageNo, startOfToday()) >= st.maxPerDay) return false;
-  if (st.maxPerHour > 0 && winsSince(logs, stageNo, Date.now() - 3600_000) >= st.maxPerHour) return false;
+  if (cooldownLeftMs(settings, logs, stageNo, now) > 0) return false;
+  if (st.maxPerDay > 0 && winsSince(logs, stageNo, startOfToday(now)) >= st.maxPerDay) return false;
+  if (st.maxPerHour > 0 && winsSince(logs, stageNo, now - 3600_000) >= st.maxPerHour) return false;
   return true;
+}
+
+/** Kayıtlı en yeni log zamanı (ödül defteri saatini açılışta başlatmak için); log yoksa 0 */
+export function latestLogTs(logs: PlayLog[] = loadLogs()) {
+  let max = 0;
+  for (const l of logs) if (l.ts > max) max = l.ts;
+  return max;
 }
 
 export interface ResolvedPrize {
@@ -405,10 +421,7 @@ export function exportJSON(logs: PlayLog[], settings: Settings) {
 
 export function exportCSV(logs: PlayLog[]) {
   const head = ['id', 'tarih', 'oyuncu', 'stamp', 'gecilen_durak', 'yandigi_durak', 'odulu_aldi', 'zirve', 'odul_durak', 'odul', 'mod', 'turbo', 'yedek_odul', 'puan'];
-  const esc = (v: unknown) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+  const esc = (v: unknown) => csvCell(v, ',');
   const rows = logs.map((l) =>
     [l.id, new Date(l.ts).toLocaleString('tr-TR'), l.player, l.stamps, l.passed, l.failedAt ?? '', l.cashedOut ? 'evet' : 'hayir', l.summit ? 'evet' : 'hayir', l.prizeStage ?? '', l.prizeName ?? '', l.mode === 'safe' ? 'A-Guvenli' : 'B-Risk', l.turbo ? 'evet' : 'hayir', l.backup ? 'evet' : 'hayir', l.score ?? '']
       .map(esc)

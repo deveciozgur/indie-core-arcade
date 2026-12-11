@@ -6,6 +6,7 @@ import { sceneBus } from '../game/bus';
 import { telemetry } from '../game/engine';
 import { guardTick, useCinematic } from './quality';
 import { horizonInto, skyInto, starVisibility } from './sky';
+import { scheduleReload, webglAvailable } from '../lib/recovery';
 import type { Settings } from '../lib/types';
 import { clamp01, DampedShake, easeInOut, easeOutBack, Spring } from './anim';
 import { Effects } from './Effects';
@@ -246,8 +247,8 @@ function ContextGuard() {
     let timer: number | null = null;
     const lost = (e: Event) => {
       e.preventDefault();
-      console.error('WebGL bağlamı kaybedildi; sayfa yeniden yüklenecek');
-      timer = window.setTimeout(() => location.reload(), 3000);
+      // bağlam geri gelirse (restored) yeniden yükleme iptal edilir; gelmezse artan beklemeyle yüklenir
+      timer = scheduleReload('WebGL bağlamı kaybedildi').timer;
     };
     const restored = () => {
       if (timer) clearTimeout(timer);
@@ -668,6 +669,8 @@ function FrameloopControl({ paused }: { paused: boolean }) {
 /** Tam ekran gerçek zamanlı 3D sahne (HUD'un arkasında) */
 export function Scene3D({ settings, playing, paused = false }: { settings: Settings; playing: boolean; paused?: boolean }) {
   const cinematic = useCinematic();
+  // WebGL2 yoksa (sürücü / kara liste) sahne kurulmaz: oyun HUD ile sürer, sonsuz yeniden yükleme döngüsü olmaz
+  if (!webglAvailable()) return null;
   return (
     <Canvas
       className="!absolute inset-0"
