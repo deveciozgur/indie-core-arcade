@@ -53,7 +53,7 @@ function SkyAndFog() {
     (mat.uniforms.top.value as THREE.Color).copy(cache.top);
     (mat.uniforms.bot.value as THREE.Color).copy(cache.bot);
     mat.uniforms.glow.value = horizonInto(alt.current, mat.uniforms.bandColor.value as THREE.Color);
-    mat.uniforms.t.value = frame.time;
+    mat.uniforms.t.value = frame.shaderTime;
     fog.color.copy(cache.fog);
     ref.current!.position.copy(camera.position);
   });
@@ -231,8 +231,8 @@ function Aurora() {
   const m1 = useMemo(() => make('#ffd32a', '#2ed573', 0.3), []);
   const m2 = useMemo(() => make('#ffa502', '#00d2d3', 2.1), []);
   useFrame(() => {
-    m1.uniforms.t.value = frame.time;
-    m2.uniforms.t.value = frame.time;
+    m1.uniforms.t.value = frame.shaderTime;
+    m2.uniforms.t.value = frame.shaderTime;
   });
   return (
     <group>
@@ -290,7 +290,7 @@ function Nebula() {
     m.visible = vis.current > 0.01;
     if (!m.visible) return;
     mat.uniforms.amp.value = vis.current;
-    mat.uniforms.t.value = frame.time;
+    mat.uniforms.t.value = frame.shaderTime;
     m.position.set(camera.position.x * 0.3, camera.position.y + 10, camera.position.z - 120);
   });
   return (

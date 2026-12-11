@@ -3,6 +3,29 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Added
+- Desktop app: a hidden Windows scheduled task (watchdog) reopens the game within a minute if it is not running, while "start with Windows" is on. It does not reopen it after a PIN exit or during an update install, and uninstalling removes it.
+- Desktop app: every game is also appended to `plays.jsonl` in the data folder; if the stored logs are damaged, missing games are restored from it on the next start.
+- Desktop app: if a pop-up steals focus and nobody uses the computer for 45 s, the game brings itself back to the front.
+- Admin clock warning: a "Bilgisayar Saati Doğru" (the computer clock is right) button for when the records, not the Windows clock, are wrong.
+- Releasing: staged rollout with `npm run ship -- --prerelease` and `-- --promote`; the ship script also checks the PIN scan and that `node_modules` matches the lock file.
+- Chrome kiosk launchers restart the local server if it stops.
+
+### Changed
+- Updates are no longer installed while Windows shuts down or signs out, only from the admin panel, idle on the attract screen, or on a PIN exit. If an install can't start, the app stays open and downloads it again; a newer version published after one was downloaded replaces it.
+- A game is settled with the rules (safe/risk mode, consolation prizes) it started with, even if staff change them mid-game; stock and limits still come from the current settings.
+- With Turbo set to staff-only, the stamps a player enters no longer grant Turbo.
+- Player codes are always unique.
+- Restoring a backup is all-or-nothing and keeps the backup's branding; a failed restore leaves the current data untouched.
+- Every "today" figure (limits, leaderboard, side panel, admin stats) follows the game's ledger clock.
+- The economy tab shows stages closed by a daily/hourly limit ("LİMİT DOLU") and not only sold-out ones.
+- Mode B: a press after the decision time never continues, and the automatic cash-out waits 50 ms for a press made in time.
+- The 3D scene draws the game state of the same frame (no one-frame lag), the auto graphics downgrade waits until the current flight ends, and long-running shader animations stay smooth over a full event day.
+- Lower GPU load: the 3D prize model renders at 30 fps, and particle/speed-line buffers are only uploaded when they change.
+- The service test uses its own data folder and can run while the game is open.
+- A frozen window is restarted through the same crash backoff; a third GPU crash within 10 minutes restarts the whole app.
+- The settings backup copy (`.bak`) is no longer kept for the large log list (it could fill the storage); the admin storage meter uses the measured ~50 million character limit.
+
 
 ## [1.1.22] - 2026-12-11
 ### Added

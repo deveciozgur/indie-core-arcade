@@ -9,6 +9,16 @@ const RESYNC_MS = 120_000;
 /** açılışta en yeni log bu kadar ileride ise saat geri alınmış sayılır */
 const SKEW_MS = 60_000;
 
+/**
+ * Görevli onayı "bilgisayar saati doğru": defter saatinin ileride kalmasına yol açan (ileri tarihli) loglar yok sayılır.
+ * until: onay anındaki en ileri defter zamanı; wallAt: onay anındaki duvar saati.
+ * Duvar saati until'i geçince kendiliğinden anlamsızlaşır; saat onay anından da geri alınırsa geçersiz sayılır.
+ */
+export interface ClockTrust {
+  until: number;
+  wallAt: number;
+}
+
 export interface ClockSource {
   wall: () => number;
   mono: () => number;
@@ -32,8 +42,16 @@ export function createLedgerClock(src: ClockSource = { wall: () => Date.now(), m
 
   return {
     /** Açılışta (ve yedek geri yüklenince) kayıtlı en yeni log zamanıyla çağrılır */
-    init(maxLogTs: number) {
+    init(maxLogTs: number, trust: ClockTrust | null = null) {
       const w = src.wall();
+      if (trust && maxLogTs <= trust.until && w >= trust.wallAt - SKEW_MS) {
+        // görevli saati onayladı: ileri tarihli eski loglar defteri öne çekmez
+        anchorWall = w;
+        anchorMono = src.mono();
+        offset = 0;
+        setWarning(null);
+        return;
+      }
       anchorWall = Math.max(w, Number.isFinite(maxLogTs) ? maxLogTs : 0);
       anchorMono = src.mono();
       offset = anchorWall - w;
@@ -55,6 +73,16 @@ export function createLedgerClock(src: ClockSource = { wall: () => Date.now(), m
       }
       setWarning(`Bilgisayar saati çalışırken değişti (${fmt(w - offset)}); değişiklik yok sayılıyor, limitler kesintisiz akan saatle sayılıyor (${fmt(m)}). Saat doğruysa uygulamayı yeniden başlatın.`);
       return m;
+    },
+    /** Uyarı varken görevli "saat doğru" derse: defter duvar saatine bağlanır; dönen kayıt saklanıp sonraki açılışlarda init'e verilir */
+    trustWall(): ClockTrust {
+      const m = anchorWall + (src.mono() - anchorMono);
+      const w = src.wall();
+      anchorWall = w;
+      anchorMono = src.mono();
+      offset = 0;
+      setWarning(null);
+      return { until: Math.max(m, w), wallAt: w };
     },
     getWarning: () => warning,
     subscribe(cb: () => void) {

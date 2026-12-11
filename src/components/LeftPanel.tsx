@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { ledgerNow } from '../lib/clock';
+import { startOfToday } from '../lib/store';
 import type { PlayLog, Settings } from '../lib/types';
 import type { Progress } from './GameScreen';
 import { PrizeIcon } from './PrizeIcon';
@@ -23,18 +25,18 @@ function ago(ts: number, now: number) {
 const PILL_COLORS = ['#ff4757', '#ffa502', '#2ed573', '#00d2d3', '#6c5ce7', '#f472b6'];
 
 export function LeftPanel({ settings, logs, inGame, progress }: Props) {
-  const [now, setNow] = useState(Date.now());
+  // log zamanları defter saatiyle yazılır: "x dk önce" ve "bugün" de aynı saatle hesaplanır
+  const [now, setNow] = useState(ledgerNow());
   useEffect(() => {
-    const iv = setInterval(() => setNow(Date.now()), 15000);
+    const iv = setInterval(() => setNow(ledgerNow()), 15000);
     return () => clearInterval(iv);
   }, []);
-  useEffect(() => setNow(Date.now()), [logs.length]);
+  useEffect(() => setNow(ledgerNow()), [logs.length]);
 
   const winners = useMemo(() => logs.filter((l) => l.prizeStage || l.backup).slice(-5).reverse(), [logs]);
   const today = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    const t = logs.filter((l) => l.ts >= d.getTime());
+    const from = startOfToday();
+    const t = logs.filter((l) => l.ts >= from);
     return { plays: t.length, prizes: t.filter((l) => l.prizeStage || l.backup).length, best: t.reduce((m, l) => Math.max(m, l.passed), 0) };
   }, [logs]);
 

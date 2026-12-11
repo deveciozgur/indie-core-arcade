@@ -11,6 +11,12 @@ export const frame = {
   rocketY: 0,
   /** saniye */
   time: 0,
+  /**
+   * Shader'lara verilen zaman: frame.time, 2π·1000 sn (~1,75 saat) periyotla sarılır. Kiosk tüm gün açık kalır;
+   * GPU float32'de büyüyen zaman hassasiyet kaybeder (10 saatte ~4 ms adımlar → parıltılar kademeli oynar).
+   * Tam sayı frekanslı dalgalar sarılmada kesintisiz kalır.
+   */
+  shaderTime: 0,
   dt: 0,
   /** roket dikey hızı (birim/sn, yumuşatılmış) */
   speed: 0,

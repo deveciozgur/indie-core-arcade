@@ -1,6 +1,6 @@
 import { ledgerNow } from '../lib/clock';
 import { cooldownLeftMs, isPrizeAvailable, loadLogs, resolvePrize } from '../lib/store';
-import type { PlayLog, PlayerInfo, Settings } from '../lib/types';
+import type { PlayLog, PlayerInfo, Settings, StampMode } from '../lib/types';
 import type { GameResult, StageRuntime } from './engine';
 
 /**
@@ -29,24 +29,52 @@ export function buildRuntime(settings: Settings, logs: PlayLog[], turbo = false)
   });
 }
 
-let counter = 0;
-function shortId() {
-  const t = Date.now().toString(36).slice(-4);
-  counter = (counter + 1) % 1296;
-  return t + counter.toString(36).padStart(2, '0') + Math.floor(Math.random() * 36).toString(36);
+/** Oyunun sonucunu belirleyen kurallar: oyun başında kopyalanır, oyun sırasında admin'den değiştirilse de o oyun eski kurallarla biter */
+export type GameRules = Pick<Settings, 'ruleMode' | 'riskConsolation' | 'safeConsolationOnZero'>;
+export const rulesOf = (s: Settings): GameRules => ({ ruleMode: s.ruleMode, riskConsolation: s.riskConsolation, safeConsolationOnZero: s.safeConsolationOnZero });
+
+/**
+ * Bu oyunda Turbo Boost açık mı?
+ * - off: hiçbir zaman
+ * - select: oyuncunun seçtiği damga sayısı (2+)
+ * - staff: yalnızca görevlinin verdiği hak (Ctrl+Shift+T); oyuncunun bilgi ekranında seçtiği damga sayısı sayılmaz
+ */
+export function turboFor(mode: StampMode, staffTurbo: boolean, playerStamps?: number): boolean {
+  if (mode === 'off') return false;
+  if (mode === 'staff') return staffTurbo;
+  return (playerStamps ?? 0) >= 2;
 }
 
-/** Sonucu ödüle çevirir, stoğu düşer ve log kaydını döndürür */
-export function settleResult(settings: Settings, result: GameResult, player: PlayerInfo | null, turbo = false): { log: PlayLog; settings: Settings } {
-  const logs = loadLogs();
+/** Oyuncuya gösterilen 7 karakterlik kod: mevcut loglarla çakışmaz (çakışan log sessizce düşerdi) */
+function shortId(taken: Set<string>) {
+  for (;;) {
+    const t = Date.now().toString(36).slice(-4);
+    let r = '';
+    for (let i = 0; i < 3; i++) r += Math.floor(Math.random() * 36).toString(36);
+    if (!taken.has(t + r)) return t + r;
+  }
+}
+
+/**
+ * Sonucu ödüle çevirir, stoğu düşer ve log kaydını döndürür.
+ * `rules`: oyun başındaki kurallar (verilmezse güncel ayarlar). Stok ve limitler her zaman güncel ayarlardan okunur.
+ */
+export function settleResult(
+  settings: Settings,
+  result: GameResult,
+  player: PlayerInfo | null,
+  turbo = false,
+  rules: GameRules = rulesOf(settings),
+  logs: PlayLog[] = loadLogs(),
+): { log: PlayLog; settings: Settings } {
   let target: number;
   if (result.summit) target = settings.stages.length;
   else if (result.cashedOut) target = result.passed;
-  else if (settings.ruleMode === 'risk') target = settings.riskConsolation ? 1 : 0;
-  else target = result.passed > 0 ? result.passed : settings.safeConsolationOnZero ? 1 : 0;
+  else if (rules.ruleMode === 'risk') target = rules.riskConsolation ? 1 : 0;
+  else target = result.passed > 0 ? result.passed : rules.safeConsolationOnZero ? 1 : 0;
 
   // oyuncunun gerçekten geçtiği durak (teselli ödülü değil) → oyun sırasında kapanmışsa alttaki ödül
-  const earned = result.summit || result.cashedOut || (settings.ruleMode === 'safe' && result.passed > 0);
+  const earned = result.summit || result.cashedOut || (rules.ruleMode === 'safe' && result.passed > 0);
   const resolved = target > 0 ? resolvePrize(settings, logs, target, earned) : { stage: null, backup: false };
   const prizeStage = resolved.stage;
   let next = settings;
@@ -56,7 +84,7 @@ export function settleResult(settings: Settings, result: GameResult, player: Pla
     next = { ...settings, backupPrize: { ...settings.backupPrize, stock: Math.max(0, settings.backupPrize.stock - 1) } };
   }
   const log: PlayLog = {
-    id: shortId(),
+    id: shortId(new Set(logs.map((l) => l.id))),
     ts: ledgerNow(), // saat geri alınsa da loglar zaman sırasında kalır (limitler buna dayanır)
     player: player?.name ?? '',
     stamps: player?.stamps ?? 0,
@@ -66,7 +94,7 @@ export function settleResult(settings: Settings, result: GameResult, player: Pla
     summit: result.summit,
     prizeStage,
     prizeName: prizeStage ? settings.stages[prizeStage - 1].prize : resolved.backup ? settings.backupPrize.name : null,
-    mode: settings.ruleMode,
+    mode: rules.ruleMode,
     turbo,
     backup: resolved.backup || undefined,
   };

@@ -17,6 +17,10 @@ contextBridge.exposeInMainWorld('kioskApp', {
   setAutoStart: (on) => ipcRenderer.invoke('set-auto-start', on === true),
   /** localStorage'ı hemen diske yaz (oyun kaydından sonra) */
   flush: () => ipcRenderer.invoke('kiosk:flush'),
+  /** oyun günlüğü (ana süreçte plays.jsonl): yalnızca ekleme; okuma açılışta bir kez ve eşzamanlı */
+  journalAppend: (log) => ipcRenderer.invoke('kiosk:journal-append', log),
+  journalRead: () => ipcRenderer.sendSync('kiosk:journal-read'),
+  journalReset: (logs) => ipcRenderer.invoke('kiosk:journal-reset', logs),
   /** app.log'a kısa bir satır yaz */
   log: (msg) => ipcRenderer.invoke('kiosk:log', String(msg)),
   onUpdateStatus: (cb) => {

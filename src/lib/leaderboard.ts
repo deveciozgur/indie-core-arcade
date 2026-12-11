@@ -12,6 +12,7 @@
  * Kayıt: localStorage (Electron'da %APPDATA%\Indie Core Launchpad). Takvim günü değişince tablo kendiliğinden
  * yeni güne geçer; Admin → İstatistik → "Liderlik Tablosunu Sıfırla (Yeni Gün)" elle sıfırlar.
  */
+import { ledgerNow } from './clock';
 
 const KEY = 'ic-launchpad-leaderboard-v1';
 export const TOP_N = 5;
@@ -41,7 +42,7 @@ export function hitPoints(stageIdx: number, diffMs: number, toleranceMs: number,
   return Math.round((100 + 150 * acc) * (stageIdx + 1) * (1 + 0.1 * Math.max(0, combo - 1)));
 }
 
-const dayKey = (t = Date.now()) => {
+const dayKey = (t = ledgerNow()) => {
   const d = new Date(t);
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -94,7 +95,7 @@ export function todayTop(): LeaderEntry[] {
 }
 
 /** Bu skor bugünün ilk 5'ine girer mi? Girerse sıra (1–5), girmezse null */
-export function qualifyingRank(score: number, ts = Date.now()): number | null {
+export function qualifyingRank(score: number, ts = ledgerNow()): number | null {
   if (score <= 0) return null;
   const top = todayTop();
   const rank = top.filter((e) => byRank(e, { id: '', name: '', score, passed: 0, ts }) < 0).length + 1;

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { appendLog } from '../lib/store';
 import { fairSettings, makeLog } from '../test/fixtures';
 import type { GameResult } from './engine';
-import { buildRuntime, settleResult } from './runtime';
+import { buildRuntime, rulesOf, settleResult, turboFor } from './runtime';
 
 const fail = (passed: number): GameResult => ({ passed, failedAt: passed + 1, cashedOut: false, summit: false });
 const cash = (passed: number): GameResult => ({ passed, failedAt: null, cashedOut: true, summit: false });
@@ -77,6 +77,50 @@ describe('buildRuntime: gerçek hedef penceresi', () => {
   });
 });
 
+describe('turboFor: Turbo Boost kimin kararı', () => {
+  it("'off' hiçbir zaman, 'select' oyuncunun 2+ damgası", () => {
+    expect(turboFor('off', true, 2)).toBe(false);
+    expect(turboFor('select', false, 2)).toBe(true);
+    expect(turboFor('select', true, 1)).toBe(false);
+  });
+
+  it("'staff': yalnızca görevli hakkı; oyuncunun bilgi ekranında seçtiği damga sayısı sayılmaz", () => {
+    expect(turboFor('staff', false, 2)).toBe(false);
+    expect(turboFor('staff', true, 1)).toBe(true);
+    expect(turboFor('staff', true)).toBe(true);
+  });
+});
+
+describe('settleResult: oyun başındaki kurallar', () => {
+  it('oyun sırasında Mod A → Mod B yapılsa da oyun Mod A ile sonuçlanır', () => {
+    const start = fairSettings({ ruleMode: 'safe' });
+    const rules = rulesOf(start);
+    const now = { ...start, ruleMode: 'risk' as const, riskConsolation: false };
+    const { log } = settleResult(now, fail(5), null, false, rules);
+    expect(log.prizeStage).toBe(5);
+    expect(log.mode).toBe('safe');
+  });
+
+  it('stok ve limitler oyun sonundaki güncel ayarlardan okunur', () => {
+    const start = fairSettings({ ruleMode: 'safe', outOfStock: 'fallback' });
+    const rules = rulesOf(start);
+    const now = fairSettings({ ruleMode: 'safe', outOfStock: 'fallback' }, { 5: { stock: 0 } });
+    expect(settleResult(now, fail(5), null, false, rules).log.prizeStage).toBe(4);
+  });
+
+  it('oyuncu kodu mevcut loglarla çakışmaz', () => {
+    const logs = Array.from({ length: 300 }, (_, i) => makeLog({ id: 'x' + i }));
+    const ids = new Set(logs.map((l) => l.id));
+    for (let i = 0; i < 200; i++) {
+      const { log } = settleResult(fairSettings(), fail(1), null, false, undefined, logs);
+      expect(ids.has(log.id)).toBe(false);
+      expect(log.id).toHaveLength(7);
+      ids.add(log.id);
+      logs.push(log);
+    }
+  });
+});
+
 describe('settleResult: sonuç → ödül, stok, log', () => {
   it('Mod A: yanınca son geçilen durağın ödülü verilir ve yalnızca o stok düşer', () => {
     const s = fairSettings({ ruleMode: 'safe' });
@@ -126,6 +170,17 @@ describe('settleResult: sonuç → ödül, stok, log', () => {
     expect(log.backup).toBe(true);
     expect(log.prizeName).toBe(s.backupPrize.name);
     expect(settings.backupPrize.stock).toBe(s.backupPrize.stock - 1);
+  });
+
+  it("'fallback': alt durak limiti dolmuşsa onu da atlar", () => {
+    const s = fairSettings({ outOfStock: 'fallback' }, { 5: { stock: 0 }, 4: { maxPerDay: 1 } });
+    appendLog(makeLog({ prizeStage: 4 }));
+    expect(settleResult(s, fail(5), null).log.prizeStage).toBe(3);
+  });
+
+  it("Mod B 'block': oyun sırasında kapanan durakta ödülü alan oyuncuya alttaki stoklu ödül verilir", () => {
+    const s = fairSettings({ ruleMode: 'risk', outOfStock: 'block' }, { 4: { stock: 0 } });
+    expect(settleResult(s, cash(4), null).log.prizeStage).toBe(3);
   });
 
   it("'backup': yedek havuz da boşsa alt durağa düşer", () => {

@@ -19,6 +19,46 @@ function fakeSource(wall = T0) {
   };
 }
 
+describe('ödül defteri saati: görevli onayı', () => {
+  it('ileri tarihli bir log defteri öne çeker; "saat doğru" onayı duvar saatine döndürür ve yeniden açılışta da sürer', () => {
+    const f = fakeSource(T0);
+    const c = createLedgerClock(f.src);
+    c.init(T0 + 5 * H); // başka bilgisayardan gelen / ileri tarihli kayıt
+    expect(c.now()).toBe(T0 + 5 * H);
+    expect(c.getWarning()).toMatch(/geri alınmış/);
+    const trust = c.trustWall();
+    expect(c.now()).toBe(T0);
+    expect(c.getWarning()).toBeNull();
+    // yeniden açılış: aynı ileri tarihli log hâlâ en yenisi
+    f.tick(H);
+    const c2 = createLedgerClock(f.src);
+    c2.init(T0 + 5 * H, trust);
+    expect(c2.now()).toBe(T0 + H);
+    expect(c2.getWarning()).toBeNull();
+  });
+
+  it('onaydan sonra saat yeniden geri alınırsa onay geçersizdir', () => {
+    const f = fakeSource(T0);
+    const c = createLedgerClock(f.src);
+    c.init(T0 + 5 * H);
+    const trust = c.trustWall();
+    f.s.wall = T0 - 24 * H;
+    const c2 = createLedgerClock(f.src);
+    c2.init(T0 + 5 * H, trust);
+    expect(c2.now()).toBe(T0 + 5 * H);
+  });
+
+  it('onaydan sonra daha ileri tarihli yeni bir log gelirse onay ona uygulanmaz', () => {
+    const f = fakeSource(T0);
+    const c = createLedgerClock(f.src);
+    c.init(T0 + 5 * H);
+    const trust = c.trustWall();
+    const c2 = createLedgerClock(f.src);
+    c2.init(T0 + 9 * H, trust);
+    expect(c2.now()).toBe(T0 + 9 * H);
+  });
+});
+
 describe('ödül defteri saati', () => {
   it('normalde duvar saatini izler', () => {
     const f = fakeSource();

@@ -31,7 +31,7 @@ export function SpeedLines() {
     }
     return { ang, rad, off, spd, tint };
   }, []);
-  const cache = useMemo(() => ({ dummy: new THREE.Object3D(), color: new THREE.Color(), zero: new THREE.Matrix4().makeScale(0, 0, 0) }), []);
+  const cache = useMemo(() => ({ dummy: new THREE.Object3D(), color: new THREE.Color(), zero: new THREE.Matrix4().makeScale(0, 0, 0), idle: true }), []);
   const inten = useRef(0);
 
   useEffect(() => {
@@ -55,6 +55,9 @@ export function SpeedLines() {
     const cy = camera.position.y;
     const cz = camera.position.z;
     const { dummy, color, zero } = cache;
+    // hiçbiri görünmüyor ve önceki karede de sıfırlanmıştı → GPU'ya yeniden yükleme yok
+    if (active === 0 && cache.idle) return;
+    cache.idle = active === 0;
     for (let i = 0; i < N; i++) {
       if (i >= active) {
         m.setMatrixAt(i, zero);

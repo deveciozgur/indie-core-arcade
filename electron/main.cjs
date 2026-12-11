@@ -10,7 +10,8 @@
  * - Veriler (stok, ayarlar, loglar) localStorage → Electron userData klasöründe kalıcıdır
  *   (%APPDATA%\Indie Core Launchpad). Güncelleme / kaldırma verileri silmez.
  */
-const { app, BrowserWindow, Menu, ipcMain, powerSaveBlocker, screen, session } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, powerMonitor, powerSaveBlocker, screen, session } = require('electron');
+const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -67,6 +68,11 @@ const selfTestEq = selfTestArg ? selfTestArg.indexOf('=') : -1;
 const selfTestDir = selfTestArg ? (selfTestEq >= 0 ? selfTestArg.slice(selfTestEq + 1) : '') || app.getPath('temp') : null;
 // geliştirmede de kiosk denemek için: ELECTRON_KIOSK=1
 const kiosk = !selfTestDir && (!isDev || process.env.ELECTRON_KIOSK === '1');
+// kioskun gerçek veri klasörü (izleyici görevin bayrak dosyaları burada; servis testi kendi klasörünü kullansa da)
+const KIOSK_DATA_DIR = app.getPath('userData');
+// servis testi kioskun verisine dokunmaz ve çalışan kiosk varken de çalışır (tek örnek kilidi veri klasörüne bağlıdır):
+// --user-data-dir verilmediyse test klasörünün altında ayrı bir veri klasörü kullanılır
+if (selfTestDir && !process.argv.some((a) => a.startsWith('--user-data-dir'))) app.setPath('userData', path.join(selfTestDir, 'userdata'));
 
 // WebGL / GPU: kiosk bilgisayarının ekran kartı kara listede olsa bile donanım hızlandırma
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
@@ -110,6 +116,8 @@ let allowQuit = false;
 // KİOSK KURALI: uygulama asla kendiliğinden yeniden başlamaz. Güncelleme arka planda sessizce iner;
 // yalnızca (a) Admin panelindeki butonla, (b) "Bekleme ekranında otomatik kur" açıksa oyun boştayken
 // arayüzün isteğiyle, ya da (c) yönetici uygulamadan PIN ile çıktığında kurulur.
+// Windows kapanırken / oturum kapanırken KURULMAZ (autoInstallOnAppQuit kapalı): kapanış sırasında yarıda kesilen
+// sessiz kurulum ertesi sabah açılmayan bir kiosk bırakabilir.
 // İnternet / sunucu yoksa hatalar sessizce yutulur: hiçbir pencere açılmaz, oyun etkilenmez.
 const UPDATE_CHECK_EVERY = 4 * 60 * 60 * 1000; // 4 saatte bir
 /** @type {{state: string, percent?: number, version?: string, message?: string, at: number}} */
@@ -127,7 +135,12 @@ function updateLog(line) {
   }
 }
 
+/** indirilmiş ve kurulmayı bekleyen sürüm: yeni bir denetim (daha yeni sürüm aranırken) bunu "yok" saymasın */
+let downloadedVersion = /** @type {string | null} */ (null);
 function setUpdateStatus(next) {
+  if (downloadedVersion && ['checking', 'not-available', 'error', 'available'].includes(next.state)) {
+    next = { state: 'downloaded', version: downloadedVersion, percent: 100 };
+  }
   updateStatus = { ...next, at: Date.now() };
   if (win && !win.isDestroyed()) win.webContents.send('update-status', updateStatus);
 }
@@ -137,7 +150,8 @@ function checkForUpdates() {
     setUpdateStatus({ state: 'disabled', message: 'Geliştirme modunda güncelleme kapalı' });
     return;
   }
-  if (updateStatus.state === 'downloading' || updateStatus.state === 'downloaded') return;
+  // indirilmiş sürüm beklerken de denetlenir: ondan sonra yayınlanan bir düzeltme sürümü onun yerine iner
+  if (updateStatus.state === 'downloading') return;
   autoUpdater.checkForUpdates().catch((err) => {
     updateLog(`check failed: ${err?.message ?? err}`);
     setUpdateStatus({ state: 'error', message: 'Güncelleme sunucusuna ulaşılamadı' });
@@ -147,7 +161,7 @@ function checkForUpdates() {
 function setupUpdater() {
   if (!updaterEnabled) return;
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoInstallOnAppQuit = false; // yalnızca installUpdateNow / PIN'li çıkış kurar
   autoUpdater.allowDowngrade = false;
   // diferansiyel indirme: .blockmap ile yalnızca değişen bloklar iner (tam ~120 MB kurulum yerine)
   autoUpdater.disableDifferentialDownload = false;
@@ -169,6 +183,7 @@ function setupUpdater() {
   autoUpdater.on('download-progress', (p) => setUpdateStatus({ state: 'downloading', percent: Math.round(p.percent ?? 0), version: updateStatus.version }));
   autoUpdater.on('update-downloaded', (i) => {
     updateLog(`downloaded ${i?.version}`);
+    downloadedVersion = i?.version ?? null;
     setUpdateStatus({ state: 'downloaded', version: i?.version, percent: 100 });
   });
   // çevrimdışı / GitHub erişilemiyor: sessiz → yalnızca durum + günlük
@@ -192,14 +207,107 @@ function updateFeedAllowed(raw) {
   }
 }
 
-function installUpdateNow() {
+/**
+ * İndirilen sürümü kur. relaunch: kurulumdan sonra uygulama yeniden açılsın mı (PIN'li çıkışta hayır).
+ * Kurulum başlamazsa (örn. kurulum dosyası antivirüs tarafından silindi) uygulama açık kalır: 30 sn sonra
+ * çıkış izni geri alınır, durum "hata" olur ve sürüm yeniden indirilir.
+ */
+function installUpdateNow(relaunch = true) {
   if (updateStatus.state !== 'downloaded') return false;
-  updateLog('install requested');
+  updateLog(`install requested (relaunch=${relaunch})`);
   allowQuit = true;
+  writeFlag('updating.flag'); // izleyici görev kurulum sürerken eski sürümü açmasın
   session.defaultSession.flushStorageData();
   // sessiz kurulum + kurulumdan sonra uygulamayı yeniden aç; veriler %APPDATA% altında olduğu için korunur
-  setTimeout(() => autoUpdater.quitAndInstall(true, true), 500);
+  setTimeout(() => autoUpdater.quitAndInstall(true, relaunch), 500);
+  setTimeout(() => {
+    updateLog('kurulum başlamadı (uygulama hâlâ açık) → yeniden indirilecek');
+    appLog('güncelleme kurulumu başlamadı; uygulama açık kalıyor');
+    allowQuit = false;
+    removeFlag('updating.flag');
+    downloadedVersion = null;
+    setUpdateStatus({ state: 'error', message: 'Güncelleme kurulamadı; yeniden indirilecek' });
+    checkForUpdates();
+  }, 30_000);
   return true;
+}
+
+// ─────────────────────────── İzleyici görev (watchdog) ───────────────────────────
+// Windows Görev Zamanlayıcı her dakika küçük bir betik çalıştırır: uygulama kapalıysa yeniden açar.
+// (ana süreç çöktü, güncelleme kurulumu yarıda kaldı vb.). Görevli PIN ile çıktıysa (kiosk-off.flag) veya
+// güncelleme kuruluyorsa (updating.flag, en fazla 10 dk) açmaz. "Windows açılışında başlat" ayarıyla birlikte açılıp kapanır.
+const WATCHDOG_TASK = 'IndieCoreLaunchpad-Watchdog';
+const flagPath = (name) => path.join(KIOSK_DATA_DIR, name);
+function writeFlag(name) {
+  if (selfTestDir && !process.env.ICLP_UPDATE_URL) return;
+  try {
+    fs.writeFileSync(flagPath(name), new Date().toISOString());
+  } catch {
+    /* yoksay */
+  }
+}
+function removeFlag(name) {
+  try {
+    fs.rmSync(flagPath(name), { force: true });
+  } catch {
+    /* yoksay */
+  }
+}
+const xmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const vbsStr = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+function setWatchdog(on) {
+  if (process.platform !== 'win32' || !app.isPackaged || selfTestDir) return;
+  if (!on) {
+    execFile('schtasks', ['/Delete', '/F', '/TN', WATCHDOG_TASK], { windowsHide: true }, () => {});
+    return;
+  }
+  try {
+    const vbs = path.join(KIOSK_DATA_DIR, 'watchdog.vbs');
+    const exe = process.execPath;
+    const script = [
+      "' Indie Core Launchpad izleyici: uygulama kapalıysa yeniden açar (Görev Zamanlayıcı, dakikada bir)",
+      'Set fso = CreateObject("Scripting.FileSystemObject")',
+      `dir = ${vbsStr(KIOSK_DATA_DIR)}`,
+      `exe = ${vbsStr(exe)}`,
+      'If fso.FileExists(dir & "\\kiosk-off.flag") Then WScript.Quit',
+      'If fso.FileExists(dir & "\\updating.flag") Then',
+      '  If DateDiff("n", fso.GetFile(dir & "\\updating.flag").DateLastModified, Now) < 10 Then WScript.Quit',
+      'End If',
+      'If Not fso.FileExists(exe) Then WScript.Quit',
+      'Set wmi = GetObject("winmgmts:\\\\.\\root\\cimv2")',
+      `Set procs = wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE Name = '${path.basename(exe).replace(/'/g, '')}'")`,
+      'If procs.Count > 0 Then WScript.Quit',
+      'CreateObject("WScript.Shell").Run """" & exe & """ --watchdog", 1, False',
+      '',
+    ].join('\r\n');
+    // UTF-16 (BOM): yolda Türkçe karakter olsa da wscript doğru okur
+    fs.writeFileSync(vbs, '\ufeff' + script, 'utf16le');
+    const xml = `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Indie Core Launchpad kapanirsa yeniden acar</Description></RegistrationInfo>
+  <Triggers><TimeTrigger><Repetition><Interval>PT1M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>2020-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
+    <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
+    <Hidden>true</Hidden>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>wscript.exe</Command><Arguments>//B //Nologo "${xmlEsc(vbs)}"</Arguments></Exec></Actions>
+</Task>
+`;
+    const xmlFile = path.join(KIOSK_DATA_DIR, 'watchdog-task.xml');
+    fs.writeFileSync(xmlFile, '\ufeff' + xml, 'utf16le');
+    execFile('schtasks', ['/Create', '/F', '/TN', WATCHDOG_TASK, '/XML', xmlFile], { windowsHide: true }, (err, _out, se) => {
+      appLog(err ? `izleyici görev kurulamadı: ${String(se || err.message).trim()}` : 'izleyici görev hazır (dakikada bir)');
+    });
+  } catch (e) {
+    appLog(`izleyici görev kurulamadı: ${e?.message ?? e}`);
+  }
 }
 
 // Üretimde yalnızca paketin kendi dist klasöründeki dosyalar "uygulama" sayılır (başka bir yerel file:// sayfası değil)
@@ -280,9 +388,35 @@ function createWindow() {
   });
 
   // Alt+Tab ile başka pencereye geçilince oyun arka planda bozulmadan sürer (backgroundThrottling:false);
-  // tekrar öne gelince tam ekran ve klavye odağı otomatik geri yüklenir
-  win.on('blur', () => appLog('odak başka pencereye geçti (Alt+Tab / Win)'));
-  win.on('focus', () => restoreKioskView('focus'));
+  // tekrar öne gelince tam ekran ve klavye odağı otomatik geri yüklenir.
+  // Odak bir açılır pencereye kaptırılırsa (Windows Update, bildirim, antivirüs) ve bilgisayarı 45 sn kimse
+  // kullanmazsa kiosk kendini öne alır: görevli masaüstünde çalışırken araya girmez, terk edilmiş açılır pencerede kalmaz.
+  /** @type {NodeJS.Timeout | null} */
+  let refocusTimer = null;
+  win.on('blur', () => {
+    appLog('odak başka pencereye geçti (Alt+Tab / Win)');
+    if (!kiosk || refocusTimer) return;
+    refocusTimer = setInterval(() => {
+      if (!win || win.isDestroyed() || win.isFocused()) {
+        if (refocusTimer) clearInterval(refocusTimer);
+        refocusTimer = null;
+        return;
+      }
+      if (powerMonitor.getSystemIdleTime() < 45) return;
+      appLog('45 sn boyunca kullanılmadı → kiosk öne alınıyor');
+      if (win.isMinimized()) win.restore();
+      // Windows arka plandaki uygulamanın odağı çalmasını engeller: kısa süreli "en üstte" ile öne gelir
+      win.setAlwaysOnTop(true);
+      win.show();
+      win.focus();
+      win.setAlwaysOnTop(false);
+    }, 5000);
+  });
+  win.on('focus', () => {
+    if (refocusTimer) clearInterval(refocusTimer);
+    refocusTimer = null;
+    restoreKioskView('focus');
+  });
   win.on('restore', () => restoreKioskView('restore'));
 
   win.once('ready-to-show', () => {
@@ -469,8 +603,11 @@ ipcMain.handle('kiosk:quit', (e, pin) => {
   if (!pinAttempt(pin)) return false;
   appLog('PIN onaylı çıkış');
   allowQuit = true;
+  writeFlag('kiosk-off.flag'); // izleyici görev görevlinin kapattığı uygulamayı yeniden açmasın
   session.defaultSession.flushStorageData();
-  setTimeout(() => app.quit(), 400);
+  // indirilmiş güncelleme varsa görevli çıkarken sessizce kurulur (uygulama yeniden açılmaz)
+  if (updateStatus.state === 'downloaded') installUpdateNow(false);
+  else setTimeout(() => app.quit(), 400);
   return true;
 });
 
@@ -494,6 +631,7 @@ ipcMain.handle('set-auto-start', (e, on) => {
     app.setLoginItemSettings({ openAtLogin: want });
     appLog(`Windows açılışında başlat: ${want ? 'açık' : 'kapalı'}`);
   }
+  setWatchdog(want);
   return want;
 });
 
@@ -503,6 +641,81 @@ ipcMain.handle('kiosk:flush', (e) => {
   if (!fromApp(e)) return false;
   session.defaultSession.flushStorageData();
   return true;
+});
+
+// ─────────────────────────── Oyun günlüğü (plays.jsonl) ───────────────────────────
+// Her oyun kaydı ekleme-yalnızca bir dosyaya da yazılır (fsync ile): localStorage bozulursa / silinirse açılışta geri gelir.
+const journalFile = () => path.join(app.getPath('userData'), 'plays.jsonl');
+const validPlay = (l) => !!l && typeof l === 'object' && typeof l.id === 'string' && l.id.length <= 64 && Number.isFinite(l.ts);
+function journalWrite(file, text, flag) {
+  const fd = fs.openSync(file, flag);
+  try {
+    fs.writeSync(fd, text);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+ipcMain.handle('kiosk:journal-append', (e, log) => {
+  if (!fromApp(e) || !validPlay(log)) return false;
+  const line = JSON.stringify(log);
+  if (line.length > 8192) return false;
+  try {
+    journalWrite(journalFile(), line + '\n', 'a');
+    return true;
+  } catch (err) {
+    appLog(`oyun günlüğü yazılamadı: ${err?.message ?? err}`);
+    return false;
+  }
+});
+// eşzamanlı okuma (yalnızca açılışta): bozuk satırlar atlanır, aynı kimlik bir kez
+ipcMain.on('kiosk:journal-read', (e) => {
+  if (!fromApp(e)) {
+    e.returnValue = { exists: false, logs: [] };
+    return;
+  }
+  try {
+    const f = journalFile();
+    if (!fs.existsSync(f)) {
+      e.returnValue = { exists: false, logs: [] };
+      return;
+    }
+    const seen = new Set();
+    const logs = [];
+    for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
+      if (!line) continue;
+      try {
+        const l = JSON.parse(line);
+        if (validPlay(l) && !seen.has(l.id)) {
+          seen.add(l.id);
+          logs.push(l);
+        }
+      } catch {
+        /* yarım satır (elektrik kesintisi): atla */
+      }
+    }
+    e.returnValue = { exists: true, logs };
+  } catch (err) {
+    appLog(`oyun günlüğü okunamadı: ${err?.message ?? err}`);
+    e.returnValue = { exists: false, logs: [] };
+  }
+});
+// loglar temizlendi / yedek geri yüklendi: mevcut günlük tarihli adla arşivlenir, yenisi verilen kayıtlarla başlar
+ipcMain.handle('kiosk:journal-reset', (e, logs) => {
+  if (!fromApp(e) || !Array.isArray(logs)) return false;
+  try {
+    const f = journalFile();
+    if (fs.existsSync(f) && fs.statSync(f).size > 0) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      fs.renameSync(f, path.join(app.getPath('userData'), `plays-${stamp}.jsonl`));
+    }
+    journalWrite(f, logs.filter(validPlay).map((l) => JSON.stringify(l) + '\n').join(''), 'w');
+    appLog(`oyun günlüğü yeniden başlatıldı (${logs.length} kayıt)`);
+    return true;
+  } catch (err) {
+    appLog(`oyun günlüğü sıfırlanamadı: ${err?.message ?? err}`);
+    return false;
+  }
 });
 
 // Arayüzden app.log'a kısa satır (örn. WebGL açılamadı, hata ekranı); uzunluk sınırlı
@@ -518,10 +731,24 @@ app.on('second-instance', () => {
   win.focus();
 });
 
-// GPU süreci çökerse sahneyi yeniden kur
+// GPU süreci çökerse sahneyi yeniden kur. Chromium art arda GPU çökmelerinden sonra donanım hızlandırmayı
+// süreç ömrü boyunca kapatır (sayfa yenilemek WebGL'i geri getirmez) → 10 dk içinde 3. çökmede uygulama yeniden başlar.
+const gpuCrashes = /** @type {number[]} */ ([]);
 app.on('child-process-gone', (_e, details) => {
   appLog(`alt süreç bitti: ${details.type} ${details.reason} (${details.exitCode})`);
-  if (details.type === 'GPU') scheduleCrashReload('GPU');
+  if (details.type !== 'GPU') return;
+  const now = Date.now();
+  gpuCrashes.push(now);
+  while (gpuCrashes.length && now - gpuCrashes[0] > 10 * 60_000) gpuCrashes.shift();
+  if (gpuCrashes.length >= 3 && app.isPackaged && !selfTestDir) {
+    appLog('GPU 10 dk içinde 3 kez çöktü → uygulama yeniden başlatılıyor');
+    allowQuit = true;
+    session.defaultSession.flushStorageData();
+    app.relaunch();
+    app.exit(0);
+    return;
+  }
+  scheduleCrashReload('GPU');
 });
 
 app.whenReady().then(() => {
@@ -542,6 +769,12 @@ app.whenReady().then(() => {
   powerSaveBlocker.start('prevent-display-sleep');
   // localStorage'ı düzenli olarak diske yaz (elektrik kesintisinde son oyunlar kaybolmasın)
   setInterval(() => session.defaultSession.flushStorageData(), 5000);
+  // açıldı: önceki PIN'li çıkış / güncelleme bayrakları temizlenir; "Windows açılışında başlat" açıksa izleyici görev yenilenir
+  if (!selfTestDir) {
+    removeFlag('kiosk-off.flag');
+    removeFlag('updating.flag');
+    if (app.isPackaged && app.getLoginItemSettings().openAtLogin) setWatchdog(true);
+  }
   createWindow();
   if (!selfTestDir || process.env.ICLP_UPDATE_URL) setupUpdater();
 });

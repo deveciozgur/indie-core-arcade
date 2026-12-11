@@ -19,7 +19,7 @@ import { ScaledStage } from './components/ScaledStage';
 import { StampSelect } from './components/StampSelect';
 import { SoundBadge } from './components/SoundBadge';
 import type { GameResult, StageRuntime } from './game/engine';
-import { buildRuntime, settleResult } from './game/runtime';
+import { buildRuntime, rulesOf, settleResult, turboFor, type GameRules } from './game/runtime';
 import { audio } from './lib/audio';
 import { Scene3D } from './three/Scene3D';
 import { setGraphicsMode, setGuardSuspended } from './three/quality';
@@ -73,6 +73,8 @@ export default function App() {
   const [turbo, setTurbo] = useState(false);
   const [staffTurbo, setStaffTurbo] = useState(false);
   const turboRef = useRef(false);
+  // oyun başındaki kurallar: oyun sırasında admin'den mod değişse de bu oyun bunlarla sonuçlanır
+  const rulesRef = useRef<GameRules | null>(null);
   const cornerClicks = useRef<number[]>([]);
   // görevli kısayol kilidi: yalnızca bellekte (yeniden başlatınca ilk kullanımda yine PIN istenir)
   const staffUntil = useRef(0);
@@ -117,6 +119,7 @@ export default function App() {
     if (s.requireApproval) setCredits((c) => Math.max(0, c - 1));
     const t = s.stampMode !== 'off' && withTurbo;
     turboRef.current = t;
+    rulesRef.current = rulesOf(s);
     setTurbo(t);
     if (t && s.stampMode === 'staff') setStaffTurbo(false); // görevli hakkı tüketildi
     setPlayer(p ?? { name: '', stamps: t ? 2 : 1 });
@@ -131,7 +134,8 @@ export default function App() {
 
   const onGameEnd = useCallback(
     (result: GameResult, score: number) => {
-      const settled = settleResult(settingsRef.current, result, player, turboRef.current);
+      const rules = rulesRef.current ?? rulesOf(settingsRef.current);
+      const settled = settleResult(settingsRef.current, result, player, turboRef.current, rules);
       const log: PlayLog = { ...settled.log, score };
       const next = settled.settings;
       // çökme-güvenli tek işlem: log + stok birlikte yazılır
@@ -145,7 +149,7 @@ export default function App() {
         if (isChampionLog(next, log)) audio.fanfare(true); // Şampiyon (Durak 7) zafer fanfarı
         else if (log.backup) audio.fanfare(false);
         else if (log.prizeStage) {
-          if (log.passed === 0 || (!log.cashedOut && settingsRef.current.ruleMode === 'risk')) audio.consolation();
+          if (log.passed === 0 || (!log.cashedOut && rules.ruleMode === 'risk')) audio.consolation();
           else audio.fanfare(false);
         } else audio.consolation();
       }
@@ -294,7 +298,7 @@ export default function App() {
         audio.uiBlip();
         if (s.askPlayerInfo) setScreen('info');
         else if (s.stampMode === 'select') setScreen('stamp');
-        else startGame(null, s.stampMode === 'staff' && staffTurbo);
+        else startGame(null, turboFor(s.stampMode, staffTurbo));
       }
     };
     window.addEventListener('keydown', down);
@@ -394,7 +398,7 @@ export default function App() {
       <AnimatePresence>
         {screen === 'info' && (
           <motion.div key="info" className="absolute inset-0 z-20" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', stiffness: 320, damping: 24 }}>
-            <PlayerInfoScreen onStart={(p) => startGame(p, p.stamps >= 2)} onCancel={backToAttract} />
+            <PlayerInfoScreen onStart={(p) => startGame(p, turboFor(settings.stampMode, staffTurbo, p.stamps))} onCancel={backToAttract} />
           </motion.div>
         )}
         {screen === 'stamp' && (

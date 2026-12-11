@@ -9,6 +9,7 @@
  *   Eşik = min(52, ekranın ölçülen yenileme hızının %87'si) → 50 Hz TV'lerde gereksiz düşüş olmaz.
  */
 import { useSyncExternalStore } from 'react';
+import { telemetry } from '../game/engine';
 
 export type GraphicsMode = 'cinematic' | 'standard';
 
@@ -65,6 +66,9 @@ let warmup = 3; // açılış / mod değişimi sonrası ilk saniyeler sayılmaz 
 // yönetici paneli / PIN / ESC menüsü açıkken ölçülmez: tam ekran bulanık arka plan katmanları kare hızını
 // düşürür ama bu sahnenin yavaşlığı değildir (yanlışlıkla Standart'a düşülmesin)
 let suspended = false;
+// eşik aşıldı ama bir uçuş sürüyor: grafik hattı (composer, DPR, yansıma) yaklaşmanın ortasında yeniden kurulursa
+// roket tam hedef çizgisine gelirken takılır → geçiş uçuş bitince yapılır
+let pendingTrip: string | null = null;
 
 /** App: üst katman (yönetici paneli, PIN, ESC menüsü) açık mı */
 export function setGuardSuspended(s: boolean) {
@@ -78,6 +82,14 @@ export function setGuardSuspended(s: boolean) {
 
 /** Her karede çağrılır (gerçek dt, sn). Duraklatma menüsünde kare döngüsü durduğu için çağrılmaz. */
 export function guardTick(dt: number) {
+  if (pendingTrip !== null) {
+    if (telemetry.active) return;
+    quality.tripped = true;
+    console.warn(pendingTrip);
+    pendingTrip = null;
+    notify();
+    return;
+  }
   // sekme arka planda / uzun takılma: ölçüme katma
   if (dt > 0.25) {
     acc = 0;
@@ -111,9 +123,7 @@ export function guardTick(dt: number) {
   lowFor = fps < threshold ? lowFor + WINDOW : 0;
   if (lowFor >= LOW_FOR) {
     lowFor = 0;
-    quality.tripped = true;
-    console.warn(`[Grafik] FPS koruması: ${fps.toFixed(0)} FPS < ${threshold.toFixed(0)} (2 sn) → Standart moda geçildi`);
-    notify();
+    pendingTrip = `[Grafik] FPS koruması: ${fps.toFixed(0)} FPS < ${threshold.toFixed(0)} (2 sn) → Standart moda geçildi`;
   }
 }
 

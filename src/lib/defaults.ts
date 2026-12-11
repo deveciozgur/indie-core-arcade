@@ -64,4 +64,6 @@ export const DEFAULT_SETTINGS: Settings = {
   stages: DEFAULT_STAGES,
 };
 
+/** ekran gecikmesi telafisinin üst sınırı (ms); Admin → Genel ve gecikme ölçümü */
+export const MAX_INPUT_OFFSET = 150;
 export const STAGE_COUNT = 8;

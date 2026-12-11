@@ -12,7 +12,9 @@ import {
   hasPendingWrite,
   loadLogs,
   loadSettings,
+  mergeJournal,
   resolvePrize,
+  setJournal,
   getSettingsNotice,
   dismissSettingsNotice,
   parseFullBackup,
@@ -72,10 +74,10 @@ describe('güvenli yazım (.bak)', () => {
     storage.setItem(SETTINGS_KEY, '{bozuk');
     expect(loadSettings().volume).toBe(0.4);
 
+    // loglarda .bak yok (masaüstünde ana süreçteki oyun günlüğünden kurtarılır): bozuk kayıt boş liste döner, çökmez
     appendLog(makeLog({ id: 'a' }));
-    appendLog(makeLog({ id: 'b' }));
     storage.setItem(LOGS_KEY, '[bozuk');
-    expect(loadLogs().map((l) => l.id)).toEqual(['a']);
+    expect(loadLogs()).toEqual([]);
   });
 
   it('depolama tamamen doluysa hata Admin için kaydedilir', () => {
@@ -218,11 +220,46 @@ describe('tam yedek', () => {
     expect(parseFullBackup(JSON.stringify(b)).logs.map((l) => l.id)).toEqual(['ok']);
   });
 
-  it('geri yükleme yazamazsa hata fırlatır; yedekten önceki bekleyen kayıt atılır', () => {
-    storage.setItem(PENDING_KEY, JSON.stringify({ log: makeLog({ id: 'eski' }), settings: fairSettings() }));
+  it('geri yükleme loglar yazılamazsa hiçbir şeyi değiştirmez; bekleyen kayıt korunur', () => {
+    const s0 = fairSettings({}, { 1: { stock: 7 } });
+    saveSettings(s0);
+    appendLog(makeLog({ id: 'mevcut' }));
+    storage.setItem(PENDING_KEY, JSON.stringify({ log: makeLog({ id: 'eski' }), settings: s0 }));
     storage.failKeys.add(LOGS_KEY);
+    const b = valid();
+    b.settings.stages[0].stock = 123;
+    expect(() => restoreFullBackup(b)).toThrow(/depolama dolu/);
+    expect(hasPendingWrite()).toBe(true);
+    expect(loadSettings().stages[0].stock).toBe(7);
+  });
+
+  it('geri yükleme ayarlar yazılamazsa eski logları geri koyar ve hata fırlatır', () => {
+    appendLog(makeLog({ id: 'mevcut' }));
+    storage.setItem(PENDING_KEY, JSON.stringify({ log: makeLog({ id: 'eski' }), settings: fairSettings() }));
+    storage.failKeys.add(SETTINGS_KEY);
     expect(() => restoreFullBackup(valid())).toThrow(/depolama dolu/);
+    expect(loadLogs().map((l) => l.id)).toEqual(['mevcut']);
+    expect(hasPendingWrite()).toBe(true);
+  });
+
+  it('başarılı geri yükleme bekleyen eski kaydı atar; yedekteki etkinlik başlığını korur', () => {
+    storage.setItem(PENDING_KEY, JSON.stringify({ log: makeLog({ id: 'eski' }), settings: fairSettings() }));
+    const b = valid();
+    (b.settings as unknown as Record<string, unknown>).brandingV = 1;
+    b.settings.title = 'Etkinlik Başlığı';
+    restoreFullBackup(b);
     expect(hasPendingWrite()).toBe(false);
+    expect(loadSettings().title).toBe('Etkinlik Başlığı');
+  });
+
+  it('loglar için .bak kopyası tutulmaz (eskisi de silinir); ayarlar için tutulur', () => {
+    storage.setItem(LOGS_KEY + '.bak', '[]');
+    appendLog(makeLog());
+    appendLog(makeLog());
+    expect(storage.getItem(LOGS_KEY + '.bak')).toBeNull();
+    saveSettings(fairSettings());
+    saveSettings(fairSettings());
+    expect(storage.getItem(SETTINGS_KEY + '.bak')).not.toBeNull();
   });
 
   it('geri yükleme ayarları, logları ve hak sayısını yazar; negatif hak 0 olur', () => {
@@ -277,6 +314,44 @@ describe('ayar doğrulama (bozuk / elle düzenlenmiş yedek)', () => {
     expect(s.volume).toBe(0.4);
     expect(s.stages[2].stock).toBe(7);
     expect(s.stages[2].image).toBe('data:image/png;base64,AA');
+  });
+});
+
+describe('oyun günlüğü (masaüstü, plays.jsonl)', () => {
+  it('her oyun günlüğe de yazılır; loglar temizlenince ve yedek yüklenince günlük yeniden başlar', () => {
+    const appended: string[] = [];
+    const resets: number[] = [];
+    setJournal({ append: (l) => appended.push(l.id), reset: (l) => resets.push(l.length) });
+    try {
+      commitGame(makeLog({ id: 'g1' }), fairSettings());
+      expect(appended).toEqual(['g1']);
+      clearLogs();
+      expect(resets).toEqual([0]);
+      restoreFullBackup({ app: 'indie-core-launchpad', version: 1, exportedAt: new Date().toISOString(), settings: fairSettings(), logs: [makeLog({ id: 'y1' }), makeLog({ id: 'y2' })], credits: 0, muted: false });
+      expect(resets).toEqual([0, 2]);
+    } finally {
+      setJournal(null);
+    }
+  });
+
+  it('depolama doluyken de oyun günlüğe yazılır', () => {
+    const appended: string[] = [];
+    setJournal({ append: (l) => appended.push(l.id), reset: () => {} });
+    try {
+      storage.failKeys.add(LOGS_KEY);
+      commitGame(makeLog({ id: 'dolu' }), fairSettings());
+      expect(appended).toEqual(['dolu']);
+    } finally {
+      setJournal(null);
+    }
+  });
+
+  it('localStorage bozulmuşsa günlükteki kayıtlar zaman sırasıyla geri gelir; olanlar tekrarlanmaz', () => {
+    appendLog(makeLog({ id: 'b', ts: 2000 }));
+    const n = mergeJournal([makeLog({ id: 'a', ts: 1000 }), makeLog({ id: 'b', ts: 2000 }), makeLog({ id: 'c', ts: 3000 }), { id: 5 }, null, makeLog({ id: 'c', ts: 3000 })]);
+    expect(n).toBe(2);
+    expect(loadLogs().map((l) => l.id)).toEqual(['a', 'b', 'c']);
+    expect(mergeJournal([makeLog({ id: 'a', ts: 1000 })])).toBe(0);
   });
 });
 

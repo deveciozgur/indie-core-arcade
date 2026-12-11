@@ -31,6 +31,8 @@ jobs:
       - run: npm ci
       # herkese açık depo: izlenen dosyalarda yönetici PIN'i olmasın (yalnızca SHA-256 özetiyle denetlenir)
       - run: node scripts/pin-scan.mjs --tree
+      # Electron ana süreci ve betikler tsc kapsamında değil: en azından sözdizimi denetlensin
+      - run: for f in electron/*.cjs electron/*.mjs scripts/*.mjs; do node --check "$f" || exit 1; done
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

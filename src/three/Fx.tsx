@@ -249,14 +249,17 @@ export function Fx() {
     const step = (pool: Pool, mesh: THREE.InstancedMesh | null, kind: number, dt: number) => {
       if (!mesh) return;
       let colorDirty = false;
+      let dirty = false; // canlı parçacık yoksa ve sıfırlanacak bir şey kalmadıysa GPU'ya yükleme yapılmaz
       for (let i = 0; i < pool.n; i++) {
         if (!pool.alive[i]) {
           if (!pool.zeroed[i]) {
             mesh.setMatrixAt(i, zero);
             pool.zeroed[i] = 1;
+            dirty = true;
           }
           continue;
         }
+        dirty = true;
         pool.life[i] += dt;
         const u = pool.life[i] / pool.max[i];
         if (u >= 1) {
@@ -318,7 +321,7 @@ export function Fx() {
           colorDirty = true;
         }
       }
-      mesh.instanceMatrix.needsUpdate = true;
+      if (dirty) mesh.instanceMatrix.needsUpdate = true;
       if (colorDirty && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     };
     return step;

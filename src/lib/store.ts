@@ -1,6 +1,5 @@
-import { BRANDING_VERSION, DEFAULT_SETTINGS, STAGE_COUNT } from './defaults';
-import { MAX_INPUT_OFFSET } from '../game/engine';
-import { ledgerNow } from './clock';
+import { BRANDING_VERSION, DEFAULT_SETTINGS, MAX_INPUT_OFFSET, STAGE_COUNT } from './defaults';
+import { ledgerNow, type ClockTrust } from './clock';
 import { csvCell } from './csv';
 import { exportLeaderboard, importLeaderboard } from './leaderboard';
 import type { PlayLog, Settings, StageConfig } from './types';
@@ -14,6 +13,7 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const PENDING_KEY = 'ic-launchpad-pending-v1';
 const BAK = '.bak';
 const CREDITS_KEY = 'ic-launchpad-credits';
+const CLOCK_TRUST_KEY = 'ic-launchpad-clock-trust';
 const MUTED_KEY = 'ic-launchpad-muted';
 
 // ------------------------------------------------------------------ depolama sağlığı
@@ -71,12 +71,16 @@ export function acknowledgeStorageFault() {
 
 /**
  * Güvenli yazım: önce mevcut değer ".bak" kopyasına alınır, sonra asıl anahtar yazılır.
- * Kota dolarsa yedek kopyalar silinip tekrar denenir; yine olmazsa hata Admin'de gösterilir.
+ * Loglar için .bak tutulmaz: log dizisi büyüktür ve kopyası kotanın yarısını yerdi; çökme güvenliğini
+ * bekleyen kayıt (PENDING_KEY) sağlar. Kota dolarsa yedek kopyalar silinip tekrar denenir; yine olmazsa hata Admin'de gösterilir.
  */
 function safeSet(key: string, value: string) {
   try {
-    const prev = localStorage.getItem(key);
-    if (prev !== null) localStorage.setItem(key + BAK, prev);
+    if (key === LOGS_KEY) localStorage.removeItem(LOGS_KEY + BAK); // eski sürümlerden kalan kopya: yer açılsın
+    else {
+      const prev = localStorage.getItem(key);
+      if (prev !== null) localStorage.setItem(key + BAK, prev);
+    }
     localStorage.setItem(key, value);
     setStorageError(null);
     return true;
@@ -92,6 +96,23 @@ function safeSet(key: string, value: string) {
       setStorageError('DEPOLAMA DOLU — kayıt yazılamadı! Admin → Sistem → Yedekle, ardından logları temizleyin.');
       return false;
     }
+  }
+}
+
+/** Görevlinin "bilgisayar saati doğru" onayı (clock.ts ClockTrust) */
+export function loadClockTrust(): ClockTrust | null {
+  try {
+    const t = JSON.parse(localStorage.getItem(CLOCK_TRUST_KEY) ?? 'null');
+    return t && Number.isFinite(t.until) && Number.isFinite(t.wallAt) ? { until: t.until, wallAt: t.wallAt } : null;
+  } catch {
+    return null;
+  }
+}
+export function saveClockTrust(t: ClockTrust) {
+  try {
+    localStorage.setItem(CLOCK_TRUST_KEY, JSON.stringify(t));
+  } catch {
+    /* bu oturumda yine geçerli; yeniden açılışta uyarı tekrar görünür */
   }
 }
 
@@ -168,7 +189,7 @@ function sanitize<T extends object>(value: unknown, def: T, rules: Rules<T>): T 
   return out;
 }
 
-function mergeSettings(parsed: Partial<Settings>): Settings {
+function mergeSettings(parsed: Partial<Settings>, opts: { keepBranding?: boolean } = {}): Settings {
   const base = clone(DEFAULT_SETTINGS);
   const { stages: _s, backupPrize: _b, ...flat } = (parsed && typeof parsed === 'object' ? parsed : {}) as Partial<Settings>;
   const merged: Settings = { ...sanitize(flat, base, SETTINGS_RULES), stages: [], backupPrize: base.backupPrize };
@@ -182,7 +203,9 @@ function mergeSettings(parsed: Partial<Settings>): Settings {
   delete (merged as Settings & { pin?: unknown }).pin;
   // eski sürümden kalan rozet metinleri (örn. "INDIE CORE LAUNCHPAD" / "FUAYE ÖDÜL ROKETİ" / indiecore.gg) → yeni varsayılanlar.
   // Yalnızca bir kez; sonrasında Admin'den yapılan değişiklikler korunur.
-  if ((parsed.brandingV ?? 1) < BRANDING_VERSION) {
+  // yedekten geri yüklemede etkinliğin kendi başlık/alan adı korunur (yalnızca sürüm etiketi güncellenir)
+  if (opts.keepBranding) merged.brandingV = BRANDING_VERSION;
+  else if ((parsed.brandingV ?? 1) < BRANDING_VERSION) {
     merged.title = DEFAULT_SETTINGS.title;
     merged.subtitle = DEFAULT_SETTINGS.subtitle;
     merged.domain = DEFAULT_SETTINGS.domain;
@@ -279,7 +302,36 @@ function writePending(p: PendingWrite) {
  * Biri yazılamazsa (depolama dolu) bekleyen kayıtta yalnızca eksik kalan parça bırakılır, kalıcı arıza
  * işaretlenir ve false döner. Elektrik kesilirse / yer açılınca recoverPendingWrite() işlemi tamamlar.
  */
+// ------------------------------------------------------------------ oyun günlüğü (masaüstü)
+/**
+ * Masaüstü uygulamasında her oyun kaydı ana süreçteki ekleme-yalnızca dosyaya (plays.jsonl) da yazılır.
+ * localStorage'daki log dizisi bozulur / silinirse açılışta buradan geri yüklenir (loglar için .bak tutulmaz).
+ * Tarayıcıda (Chrome kiosk) yoktur.
+ */
+export interface Journal {
+  append: (log: PlayLog) => void;
+  reset: (logs: PlayLog[]) => void;
+}
+let journal: Journal | null = null;
+export function setJournal(j: Journal | null) {
+  journal = j;
+}
+const validLog = (l: unknown): l is PlayLog =>
+  !!l && typeof l === 'object' && typeof (l as PlayLog).id === 'string' && typeof (l as PlayLog).ts === 'number' && Number.isFinite((l as PlayLog).ts);
+
+/** Açılışta: günlükte olup localStorage'da olmayan kayıtları geri koyar; eklenen kayıt sayısını döndürür */
+export function mergeJournal(entries: unknown[]): number {
+  const logs = loadLogs();
+  const have = new Set(logs.map((l) => l.id));
+  const missing = entries.filter(validLog).filter((l) => !have.has(l.id) && (have.add(l.id), true));
+  if (!missing.length) return 0;
+  const merged = [...logs, ...missing].sort((a, b) => a.ts - b.ts).slice(-MAX_LOGS);
+  return safeSet(LOGS_KEY, JSON.stringify(merged)) ? missing.length : 0;
+}
+
 export function commitGame(log: PlayLog, settings: Settings) {
+  // önce dayanıklı günlük (localStorage dolu olsa da kayıt kalır)
+  journal?.append(log);
   writePending({ log, settings }); // yazılamasa da asıl yazımı dene
   const logOk = appendLog(log);
   const settingsOk = saveSettings(settings);
@@ -388,28 +440,49 @@ export function parseFullBackup(text: string): FullBackup {
 }
 
 /**
- * Yedeği bu bilgisayara yaz (mevcut veriler değişir; çağıran onay almalı).
- * Ayarlar veya loglar yazılamazsa hata fırlatır (yarım geri yükleme "başarılı" görünmesin).
+ * Yedeği bu bilgisayara yaz (mevcut veriler değişir; çağıran onay almalı; başarılı olunca sayfa yeniden yüklenmeli).
+ * Ya tamamı yazılır ya hiçbiri: önce loglar, sonra ayarlar; ayarlar yazılamazsa eski loglar geri konur ve hata fırlatılır.
+ * Bekleyen oyun kaydı ve kayıt arızası ancak ikisi de yazıldıktan sonra temizlenir (başarısız denemede kayıt kaybolmasın).
  */
 export function restoreFullBackup(b: FullBackup) {
-  // yedekten önceki yarım oyun kaydı, açılışta geri yüklenen ayarları eski bir kopyayla ezmesin
+  const FAIL = 'Yedek yazılamadı: depolama dolu. Önce logları temizleyip tekrar deneyin.';
+  const s = mergeSettings(b.settings, { keepBranding: true });
+  let prevLogs: string | null = null;
+  try {
+    prevLogs = localStorage.getItem(LOGS_KEY);
+  } catch {
+    /* yoksay */
+  }
+  if (!safeSet(LOGS_KEY, JSON.stringify(b.logs.slice(-MAX_LOGS)))) throw new Error(FAIL);
+  if (!safeSet(SETTINGS_KEY, JSON.stringify(s))) {
+    try {
+      if (prevLogs !== null) localStorage.setItem(LOGS_KEY, prevLogs);
+      else localStorage.removeItem(LOGS_KEY);
+    } catch {
+      /* eski loglar da yazılamadı: arıza bandı sürer, görevli logları dışa aktarıp temizler */
+    }
+    throw new Error(FAIL);
+  }
+  // yedekten önceki yarım oyun kaydı, geri yüklenen ayarları eski bir kopyayla ezmesin
   try {
     localStorage.removeItem(PENDING_KEY);
   } catch {
     /* yoksay */
   }
   setStorageFault(null);
-  const s = mergeSettings(b.settings);
-  const settingsOk = safeSet(SETTINGS_KEY, JSON.stringify(s));
-  const logsOk = safeSet(LOGS_KEY, JSON.stringify(b.logs.slice(-MAX_LOGS)));
-  if (!settingsOk || !logsOk) throw new Error('Yedek yazılamadı: depolama dolu. Önce logları temizleyip tekrar deneyin.');
-  localStorage.setItem(CREDITS_KEY, String(Math.max(0, Number(b.credits) || 0)));
-  localStorage.setItem(MUTED_KEY, b.muted ? '1' : '0');
+  journal?.reset(b.logs.slice(-MAX_LOGS));
+  try {
+    localStorage.setItem(CREDITS_KEY, String(Math.max(0, Number(b.credits) || 0)));
+    localStorage.setItem(MUTED_KEY, b.muted ? '1' : '0');
+  } catch {
+    /* hak sayısı / ses tercihi kritik değil */
+  }
   if (b.leaderboard) importLeaderboard(b.leaderboard);
 }
 
 export function clearLogs() {
   const ok = safeSet(LOGS_KEY, '[]');
+  if (ok) journal?.reset([]); // temizlenen loglar açılışta günlükten geri gelmesin (eski günlük arşivlenir)
   // yer açıldı: depolama dolduğu için yarım kalan oyun kaydı varsa şimdi tamamlanır
   if (ok) recoverPendingWrite();
   return ok;

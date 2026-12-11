@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { webglAvailable } from '../lib/recovery';
 import { buildPedestal, buildPrize } from './prizes';
@@ -48,18 +48,35 @@ function Spinner({ index, pedestal, speed }: { index: number; pedestal: boolean;
   );
 }
 
+/**
+ * İsteğe bağlı çizim saati: küçük ödül modeli saniyede ~30 kare çizilir (yavaş dönüşte fark edilmez).
+ * Bu canvas ikinci bir WebGL bağlamıdır ve sağ paneldeki kartta tüm gün açıktır: ana sahneyle aynı hızda
+ * çizmek GPU'yu boşuna iki kat yorardı. Sekme gizliyse çizilmez.
+ */
+function Ticker30() {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    const iv = setInterval(() => {
+      if (!document.hidden) invalidate();
+    }, 33);
+    return () => clearInterval(iv);
+  }, [invalidate]);
+  return null;
+}
+
 /** Kendi küçük canvas'ında yavaşça dönen 3D ödül modeli (PS5 kartı ve zafer ekranı) */
 export function Prize3D({ index, size, pedestal = false, speed = 0.6 }: { index: number; size: number; pedestal?: boolean; speed?: number }) {
   // WebGL2 yoksa boş yer tutucu (yerleşim bozulmaz)
   if (!webglAvailable()) return <div style={{ width: size, height: size }} className="shrink-0" />;
   return (
     <div style={{ width: size, height: size }} className="shrink-0">
-      <Canvas resize={{ offsetSize: true }} dpr={[1, 1.5]} gl={{ antialias: true, alpha: true, toneMapping: THREE.ACESFilmicToneMapping }} camera={{ fov: 30, position: [0, pedestal ? 0.35 : 0.2, pedestal ? 5.6 : 4.6] }} style={{ pointerEvents: 'none' }}>
+      <Canvas frameloop="demand" resize={{ offsetSize: true }} dpr={[1, 1.5]} gl={{ antialias: true, alpha: true, toneMapping: THREE.ACESFilmicToneMapping }} camera={{ fov: 30, position: [0, pedestal ? 0.35 : 0.2, pedestal ? 5.6 : 4.6] }} style={{ pointerEvents: 'none' }}>
         <StudioEnv intensity={0.8} />
         <hemisphereLight args={['#ffffff', '#8f7dff', 0.8]} />
         <directionalLight position={[3, 4, 5]} intensity={2.2} color="#fff1d6" />
         <directionalLight position={[-3, 2, -4]} intensity={2.4} color="#bff6ff" />
         <Spinner index={index} pedestal={pedestal} speed={speed} />
+        <Ticker30 />
       </Canvas>
     </div>
   );

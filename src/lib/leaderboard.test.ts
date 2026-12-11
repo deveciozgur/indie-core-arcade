@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { storage } from '../test/setup';
+import { ledgerClock } from './clock';
 import { addEntry, hitPoints, importLeaderboard, normalizeName, qualifyingRank, resetLeaderboard, todayTop } from './leaderboard';
 
-const at = (iso: string) => vi.useFakeTimers({ now: new Date(iso), toFake: ['Date'] });
+
+// tablo günü defter saatiyle hesaplanır: sahte duvar saatine geçince defter yeniden bağlanır (büyük sıçramaları kendisi yok sayar)
+const at = (iso: string) => {
+  vi.useFakeTimers({ now: new Date(iso), toFake: ['Date'] });
+  ledgerClock.init(0);
+};
 let n = 0;
 const add = (score: number, extra: { name?: string; ts?: number; id?: string } = {}) =>
   addEntry({ id: extra.id ?? `e${++n}`, name: extra.name ?? 'X', score, passed: 3, ts: extra.ts ?? Date.now() });

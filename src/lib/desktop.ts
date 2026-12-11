@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { PlayLog } from './types';
 
 /** Electron masaüstü uygulaması köprüsü (electron/preload.cjs). Tarayıcıda (Chrome kiosk) tanımsızdır. */
 export type UpdateState = 'idle' | 'disabled' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
@@ -24,6 +25,12 @@ interface KioskApp {
   setAutoStart: (on: boolean) => Promise<boolean | null>;
   log: (msg: string) => Promise<boolean>;
   flush: () => Promise<boolean>;
+  /** oyun günlüğüne (ana süreç, plays.jsonl) bir kayıt ekle */
+  journalAppend: (log: PlayLog) => Promise<boolean>;
+  /** günlüğü oku (eşzamanlı; yalnızca açılışta). exists=false: dosya henüz yok */
+  journalRead: () => { exists: boolean; logs: PlayLog[] };
+  /** günlüğü arşivleyip verilen kayıtlarla yeniden başlat (loglar temizlenince / yedek geri yüklenince) */
+  journalReset: (logs: PlayLog[]) => Promise<boolean>;
   onUpdateStatus: (cb: (s: UpdateStatus) => void) => () => void;
 }
 

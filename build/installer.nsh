@@ -1,4 +1,10 @@
 ﻿; Indie Core Launchpad — kurulum sihirbazı özelleştirmesi
+; Kaldırma: izleyici görev (uygulama kapanırsa yeniden açan zamanlanmış görev) silinir.
+; Güncellemede de çalışır; yeni sürüm açılışta görevi yeniden kurar.
+!macro customUnInstall
+  nsExec::Exec 'schtasks /Delete /F /TN "IndieCoreLaunchpad-Watchdog"'
+!macroend
+
 ; Bitiş sayfası: "Indie Core Launchpad'i Şimdi Çalıştır" kutusu işaretli gelir.
 !macro customFinishPage
   Function StartApp

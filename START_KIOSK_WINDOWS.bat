@@ -90,6 +90,15 @@ if exist "%~dp0.kiosk-exit" del /q "%~dp0.kiosk-exit" >nul 2>nul
 :loop
 rem Oyunda Ctrl+Shift+X + PIN ile cikis yapildiysa yeniden acma; sunucuyu kapat ve bitir
 if exist "%~dp0.kiosk-exit" goto pinexit
+rem Sunucu cokmusse yeniden baslat ve kiosk tarayicisini kapat (baglanti hatasi sayfasinda kalmasin; dongu yeniden acar)
+powershell -NoProfile -Command "try{ if((Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 '%URL%').Content -like '*Indie Core Launchpad*'){exit 0}else{exit 1} }catch{ exit 1 }"
+if errorlevel 1 (
+  echo [%time%] Sunucu yanit vermiyor, yeniden baslatiliyor...
+  taskkill /FI "WINDOWTITLE eq Launchpad Sunucu*" /T /F >nul 2>nul
+  start "Launchpad Sunucu" /min cmd /c "npm run start"
+  powershell -NoProfile -Command "for($i=0;$i -lt 120;$i++){ try{ if((Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 '%URL%').Content -like '*Indie Core Launchpad*'){exit 0} }catch{}; Start-Sleep -Milliseconds 500 }; exit 1"
+  powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' OR Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*.kiosk-profile*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+)
 rem Ayni profille zaten acik bir kiosk varsa ikinci pencere acma
 powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' OR Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*.kiosk-profile*' }) { exit 0 } else { exit 1 }"
 if errorlevel 1 (

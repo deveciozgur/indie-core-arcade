@@ -1,4 +1,5 @@
 import { audio } from '../lib/audio';
+import { MAX_INPUT_OFFSET } from '../lib/defaults';
 
 /**
  * Oyun mantığı (zamanlama, durak geçişi, sonuç). Görsel katman yoktur:
@@ -9,7 +10,8 @@ import { audio } from '../lib/audio';
 export const GAP = 560;
 
 /** Demo uçuşu için ses çıkışı: her çağrı sessizce yok sayılır */
-const SILENT_AUDIO = new Proxy({}, { get: () => () => undefined }) as typeof audio;
+const noop = () => undefined;
+const SILENT_AUDIO = new Proxy({}, { get: () => noop }) as typeof audio; // her çağrıda yeni fonksiyon üretilmez
 
 /** Arka plan ve ödül kulesi için kare başına güncellenen ortak veri */
 export const telemetry = { altitude: 0, active: false };
@@ -69,8 +71,8 @@ export interface EngineView {
 /** Yaklaşma eğrisi (0→1 hedef çizgisi, sonrası doğrusal devam). Gecikme kalibrasyonu da aynı hareketi kullanır. */
 export const ease = (u: number) => (u <= 1 ? 0.35 * u + 0.65 * u * u : 1 + 1.65 * (u - 1));
 
-/** Ekran gecikmesi telafisinin üst sınırı (ms) */
-export const MAX_INPUT_OFFSET = 150;
+/** Ekran gecikmesi telafisinin üst sınırı (ms): lib/defaults.ts'de (store da kullanır) */
+export { MAX_INPUT_OFFSET };
 /** otomatik geç-kalma başarısızlığından önce beklenen ek süre (ms): kuyruktaki zamanında basışlar kaybolmasın */
 export const AUTO_LATE_SLACK_MS = 50;
 
@@ -154,7 +156,23 @@ export class GameEngine {
     return this.pausedAt !== null;
   }
 
+  private started = false;
+
+  /**
+   * Kare güncellemesi. Hem motorun kendi rAF döngüsü hem 3D sahnenin kare başı kancası (Scene3D → addEffect) çağırır;
+   * aynı kare zaman damgasıyla ikinci çağrı yok sayılır. Böylece sahne her karede motorun O KAREDEKİ durumunu çizer
+   * (önceden R3F döngüsü motordan önce çalıştığı için roket bir kare geriden çiziliyordu → basışlarda sabit geç kalma).
+   */
+  tick(now: number) {
+    if (!this.started || this.destroyed || this.pausedAt !== null) return;
+    if (now <= this.last) return;
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    this.update(now, dt);
+  }
+
   start() {
+    this.started = true;
     this.last = performance.now();
     this.now = this.last;
     this.phase = 'countdown';
@@ -165,13 +183,7 @@ export class GameEngine {
     telemetry.altitude = 0;
     const loop = (now: number) => {
       if (this.destroyed) return;
-      if (this.pausedAt !== null) {
-        this.raf = requestAnimationFrame(loop);
-        return;
-      }
-      const dt = Math.min(0.05, (now - this.last) / 1000);
-      this.last = now;
-      this.update(now, dt);
+      this.tick(now);
       this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
@@ -259,6 +271,8 @@ export class GameEngine {
     // çift basma kilidi: kabul edilen basıştan sonraki 180 ms içinde gelen basışlar yok sayılır
     if (ts - this.lastPressAt < 180) return;
     if (this.phase === 'decision') {
+      // süre dolduktan sonra basılan tuş devam ettirmez (kuyrukta bekleyip geç işlense de zaman damgası belirler)
+      if (ts > this.decisionDeadline) return;
       this.lastPressAt = ts;
       this.a.uiBlip();
       this.stageIdx++;
@@ -391,7 +405,8 @@ export class GameEngine {
           this.lastTick = Math.ceil(remain / 1000);
           this.a.tick();
         }
-        if (remain <= 0) this.finish({ passed: this.passed, failedAt: null, cashedOut: true, summit: false });
+        // otomatik "ödülü al" da AUTO_LATE_SLACK_MS bekler: süre dolmadan basılmış ama geç işlenen tuş kaybolmasın
+        if (remain <= -AUTO_LATE_SLACK_MS) this.finish({ passed: this.passed, failedAt: null, cashedOut: true, summit: false });
         break;
       }
       case 'fail': {

@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { addEffect, Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { sceneBus } from '../game/bus';
@@ -267,6 +267,9 @@ function ContextGuard() {
 
 /** Motor durumunu kare başına okur (tüm bileşenlerden önce) */
 function FrameSync() {
+  // motoru R3F karesinin başında ilerlet: sahne aynı karede motorun güncel durumunu çizer (bir kare gecikme yok).
+  // Motorun kendi rAF'ı da çalışır (WebGL yoksa tek sürücü odur); aynı karede ikinci çağrı yok sayılır.
+  useEffect(() => addEffect((t) => sceneBus.engine?.tick(t)), []);
   useEffect(
     () =>
       sceneBus.on((e) => {
@@ -284,6 +287,7 @@ function FrameSync() {
     guardTick(dt); // Auto-FPS Guard (gerçek kare süresi)
     frame.dt = Math.min(0.05, dt);
     frame.time += frame.dt;
+    frame.shaderTime = frame.time % (Math.PI * 2000);
     const e = sceneBus.engine;
     const v = e ? e.view : null;
     frame.v = v;

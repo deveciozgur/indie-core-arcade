@@ -8,8 +8,12 @@
  *   npm run ship -- 1.3.0        → belirli sürüm
  *   npm run ship -- --dry-run    → hiçbir şeyi değiştirmeden planı göster
  *   npm run ship -- --no-selftest → paket self-testini atla (GPU'su olmayan makine; önerilmez)
+ *   npm run ship -- --prerelease → kademeli yayın: sürüm "ön sürüm" olarak yayınlanır, kiosklar GÖRMEZ.
+ *                                  Bir kioskta denenir (README → "Kademeli yayın"), sonra:
+ *   npm run ship -- --promote    → en yeni ön sürümü "Latest" yapar → tüm kiosklar alır
  *
  * Ön kontrol: yönetici PIN'inin SHA-256 özeti beklenen sabit değer olmalı (kod + derlenen paket); değilse yayın yapılmaz.
+ *            İzlenen dosyalarda PIN taraması (pin-scan --tree) ve node_modules'un package-lock ile tutarlılığı (npm ls).
  * Adımlar: ön kontroller → birim testleri (npm test) → sürümü yükselt → npm run build:win (tsc dahil) → dosyaları doğrula
  *          → paketlenmiş uygulamanın self-testi (release/win-unpacked, ayrı veri klasörü) → commit "chore(release): vX.Y.Z" + tag → push → gh release create (Latest) → yayını doğrula
  * Test, derleme, doğrulama veya self-test başarısız olursa package.json geri alınır; commit / tag / push yapılmaz.
@@ -46,19 +50,21 @@ const tryRun = (cmd, args) => {
 // npm çağrısı kabuk (shell) olmadan: `npm run ship` ile çalışırken npm kendi yolunu npm_execpath ile verir → node ile
 // doğrudan çalıştırılır (DEP0190 uyarısı yok, argümanlar kabukta yorumlanmaz). Betik doğrudan `node scripts/release.mjs`
 // ile çalıştırılırsa yalnızca doğrulanmış, boşluksuz argümanlar tek bir komut satırı olarak kabuğa verilir.
-const npm = (args) => {
+const npm = (args, stdio = 'inherit') => {
   const execPath = process.env.npm_execpath;
   if (execPath && /\.(c?js|mjs)$/i.test(execPath)) {
-    return spawnSync(process.execPath, [execPath, ...args], { stdio: 'inherit' }).status === 0;
+    return spawnSync(process.execPath, [execPath, ...args], { stdio }).status === 0;
   }
   if (!args.every((a) => /^[\w.:@=-]+$/.test(a))) fail(`Güvensiz npm argümanı: ${args.join(' ')}`);
-  return spawnSync(`npm ${args.join(' ')}`, { stdio: 'inherit', shell: true }).status === 0;
+  return spawnSync(`npm ${args.join(' ')}`, { stdio, shell: true }).status === 0;
 };
 
 // ── argümanlar ─────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2);
 const dryRun = argv.includes('--dry-run');
 const skipSelfTest = argv.includes('--no-selftest');
+const prerelease = argv.includes('--prerelease');
+const promote = argv.includes('--promote');
 const bump = argv.includes('--major') ? 'major' : argv.includes('--minor') ? 'minor' : 'patch';
 const explicit = argv.find((a) => /^\d+\.\d+\.\d+$/.test(a));
 
@@ -106,6 +112,45 @@ const hashInCode = readFileSync('src/lib/defaults.ts', 'utf8').match(/export con
 if (hashInCode !== FIXED_PIN_SHA256) fail("Yönetici PIN'i kuralı ihlal edildi: src/lib/defaults.ts → ADMIN_PIN_SHA256 beklenen özetle aynı olmalı (PIN sabittir).");
 ok("Yönetici PIN'i sabit (kodda yalnızca SHA-256 özeti)");
 
+/** Herkese açık latest.yml bu sürümü gösterene kadar bekle (GitHub önbelleği ~1 dk) */
+async function waitLatest(version) {
+  for (let i = 0; i < 18; i++) {
+    try {
+      const res = await fetch(`https://github.com/${REPO}/releases/latest/download/latest.yml?t=${Date.now()}`, { headers: { 'Cache-Control': 'no-cache' } });
+      if (res.ok && (await res.text()).includes(`version: ${version}`)) return true;
+    } catch {
+      /* ağ hatası: tekrar dene */
+    }
+    await new Promise((res) => setTimeout(res, 5000));
+  }
+  return false;
+}
+
+// ── kademeli yayın: ön sürümü herkese aç ────────────────────────────────────
+if (promote) {
+  step('Ön sürüm "Latest" yapılıyor');
+  const list = JSON.parse(tryRun(GH, ['release', 'list', '--repo', REPO, '--limit', '20', '--json', 'tagName,isPrerelease,isDraft']) ?? '[]');
+  const pre = list.filter((x) => x.isPrerelease && !x.isDraft).map((x) => x.tagName).sort(cmp).at(-1);
+  if (!pre) fail('Yayınlanmayı bekleyen ön sürüm yok.');
+  const cur = tryRun(GH, ['release', 'view', '--repo', REPO, '--json', 'tagName', '--jq', '.tagName']);
+  if (cur && cmp(pre, cur) <= 0) fail(`${pre}, şu anki Latest sürümden (${cur}) yeni değil.`);
+  if (dryRun) {
+    console.log(`${C.y}Deneme modu: ${pre} Latest yapılacaktı.${C.x}`);
+    process.exit(0);
+  }
+  if (spawnSync(GH, ['release', 'edit', pre, '--repo', REPO, '--prerelease=false', '--latest'], { stdio: 'inherit' }).status !== 0) fail('gh release edit başarısız.');
+  const v = pre.replace(/^v/, '');
+  (await waitLatest(v)) ? ok(`Herkese açık latest.yml = ${v} (kiosklar artık görebilir)`) : console.log(`${C.y}  ! latest.yml henüz ${v} göstermiyor (GitHub önbelleği); birkaç dakika içinde güncellenir.${C.x}`);
+  console.log(`\n${C.g}${C.b}TAMAM: ${pre} tüm kiosklara açıldı${C.x}`);
+  process.exit(0);
+}
+
+// herkese açık depo: izlenen dosyalarda düz PIN olmasın (CI de denetler ama CI push'tan SONRA çalışır)
+if (spawnSync(process.execPath, ['scripts/pin-scan.mjs', '--tree'], { stdio: 'inherit' }).status !== 0) fail('İzlenen dosyalarda yönetici PIN\'i bulundu. Hiçbir şey yayınlanmadı.');
+// paket node_modules'tan derlenir: kilit dosyasıyla uyumsuz / eksik bağımlılık kiosklara gitmesin
+if (!npm(['ls', '--all'], 'ignore')) fail('node_modules, package-lock.json ile uyumsuz (npm ls).', 'npm ci   (ardından gerekirse: node node_modules/electron/install.js)');
+ok('PIN taraması temiz · bağımlılıklar kilit dosyasıyla uyumlu');
+
 // ── 2) yeni sürüm ──────────────────────────────────────────────────────────
 // taban = en son YAYINLANAN sürüm (GitHub Release veya yerel etiket) → aynı sürüm iki kez yayınlanmaz.
 // package.json elle önceden yükseltilmişse (henüz yayınlanmamış) ve otomatik artış onu geçmiyorsa o sürüm kullanılır.
@@ -121,7 +166,7 @@ ok(`Sürüm: ${pkg.version} (package.json) · son yayın: ${latestRelease ?? 'yo
 
 if (dryRun) {
   console.log(`\n${C.y}Deneme modu (--dry-run): hiçbir dosya değişmedi, hiçbir şey yayınlanmadı.${C.x}`);
-  console.log(`Plan: package.json → ${next} · npm run build:win · commit "chore(release): v${next}" · tag v${next} · push · gh release create v${next} → ${REPO}`);
+  console.log(`Plan: package.json → ${next} · npm run build:win · commit "chore(release): v${next}" · tag v${next} · push · gh release create v${next}${prerelease ? ' (ön sürüm, kiosklar görmez)' : ''} → ${REPO}`);
   process.exit(0);
 }
 
@@ -203,15 +248,27 @@ if (skipSelfTest) {
 // ── 7) commit + tag + push ─────────────────────────────────────────────────
 step('Commit, etiket ve push');
 const prevTag = latestRelease ?? localTags.sort(cmp).at(-1);
-run('git', ['add', 'package.json', 'package-lock.json']);
-// package.json önceden elle yükseltildiyse değişiklik olmayabilir: yine de sürüm commit'i atılır (geçmiş tutarlı kalsın)
-run('git', ['commit', '--allow-empty', '-m', `chore(release): v${next}`]);
-run('git', ['tag', `v${next}`]);
+const headBefore = run('git', ['rev-parse', 'HEAD']);
+/** commit / etiket / push başarısız: yerel commit ve etiket geri alınır, sürüm yükseltmesi de geri alınır */
+const undoCommit = (s, hint) => {
+  tryRun('git', ['tag', '-d', `v${next}`]);
+  if (run('git', ['rev-parse', 'HEAD']) !== headBefore) tryRun('git', ['reset', '--soft', headBefore]);
+  tryRun('git', ['reset', '--quiet', '--', 'package.json', 'package-lock.json']);
+  failRevert(s, hint);
+};
 try {
-  run('git', ['push', 'origin', 'main']);
-  run('git', ['push', 'origin', `v${next}`]);
+  run('git', ['add', 'package.json', 'package-lock.json']);
+  // package.json önceden elle yükseltildiyse değişiklik olmayabilir: yine de sürüm commit'i atılır (geçmiş tutarlı kalsın)
+  run('git', ['commit', '--allow-empty', '-m', `chore(release): v${next}`]);
+  run('git', ['tag', `v${next}`]);
 } catch (e) {
-  fail(`Push başarısız: ${e.stderr || e.message}`, `Sorunu giderip elle: git push origin main && git push origin v${next} ; sonra gh release create v${next} ... (dosyalar release/ klasöründe)`);
+  undoCommit(`Commit / etiket başarısız: ${e.stderr || e.message}`);
+}
+try {
+  // tek işlem: main ve etiket birlikte gider ya da hiçbiri (etiketsiz sürüm commit'i kalmasın)
+  run('git', ['push', '--atomic', 'origin', 'main', `v${next}`]);
+} catch (e) {
+  undoCommit(`Push başarısız: ${e.stderr || e.message}`, 'Ağ / yetki sorununu giderip tekrar: npm run ship');
 }
 ok(`chore(release): v${next} · tag v${next} → origin`);
 
@@ -222,22 +279,22 @@ const notes = `Indie Core Launchpad v${next}\n\n${changes || '- İyileştirmeler
 // güvenlik: notlar commit başlıklarından üretilir; PIN'e denk gelen 4 haneli sayı varsa (özetiyle tespit edilir) maskelenir
 // (daha uzun bir sayının içindeki PIN de yakalanır: her 4 haneli pencere denetlenir)
 const safeNotes = maskPin(notes, FIXED_PIN_SHA256);
-const r = spawnSync(GH, ['release', 'create', `v${next}`, '--repo', REPO, '--verify-tag', '--latest', '--title', `Indie Core Launchpad v${next}`, '--notes', safeNotes, ...files], { stdio: 'inherit' });
+const r = spawnSync(GH, ['release', 'create', `v${next}`, '--repo', REPO, '--verify-tag', ...(prerelease ? ['--prerelease', '--latest=false'] : ['--latest']), '--title', `Indie Core Launchpad v${next}`, '--notes', safeNotes, ...files], { stdio: 'inherit' });
 if (r.status !== 0) fail('gh release create başarısız.', `Dosyalar hazır; tekrar: gh release create v${next} --repo ${REPO} --verify-tag ${files.join(' ')}`);
+
+const url = `https://github.com/${REPO}/releases/tag/v${next}`;
+if (prerelease) {
+  console.log(`\n${C.g}${C.b}TAMAM: v${next} ÖN SÜRÜM olarak yayınlandı (kiosklar görmez) → ${url}${C.x}`);
+  console.log(`Bir kioskta deneyin (README → "Kademeli yayın"):`);
+  console.log(`  $env:ICLP_UPDATE_URL = 'https://github.com/${REPO}/releases/download/v${next}/'`);
+  console.log(`  & "$env:LOCALAPPDATA\\Programs\\IndieCoreLaunchpad\\IndieCoreLaunchpad.exe" --selftest=C:\\Temp\\iclp-test`);
+  console.log(`Sorun yoksa: npm run ship -- --promote`);
+  process.exit(0);
+}
 
 // ── 9) yayını doğrula (GitHub önbelleği ~1 dk sürebilir) ───────────────────
 step('Yayın doğrulanıyor');
-const url = `https://github.com/${REPO}/releases/tag/v${next}`;
-let live = false;
-for (let i = 0; i < 18 && !live; i++) {
-  try {
-    const res = await fetch(`https://github.com/${REPO}/releases/latest/download/latest.yml?t=${Date.now()}`, { headers: { 'Cache-Control': 'no-cache' } });
-    live = res.ok && (await res.text()).includes(`version: ${next}`);
-  } catch {
-    /* ağ hatası: tekrar dene */
-  }
-  if (!live) await new Promise((res) => setTimeout(res, 5000));
-}
+const live = await waitLatest(next);
 live ? ok(`Herkese açık latest.yml = ${next} (kiosklar artık görebilir)`) : console.log(`${C.y}  ! latest.yml henüz ${next} göstermiyor (GitHub önbelleği); birkaç dakika içinde güncellenir.${C.x}`);
 
 console.log(`\n${C.g}${C.b}TAMAM: v${next} yayınlandı → ${url}${C.x}`);

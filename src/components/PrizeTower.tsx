@@ -55,6 +55,15 @@ export function PrizeTower({ settings, logs, progress, inGame }: Props) {
       const rail = railRef.current;
       const marker = markerRef.current;
       if (rail && marker) {
+        const flying = inGame && telemetry.active;
+        const target = flying ? telemetry.altitude * stages.length : inGame ? 0 : spot + 1;
+        // gösterge hedefe oturdu ve uçuş yok (bekleme, sonuç, şampiyon ekranı): ölçüm ve yazım yapılmaz.
+        // Bekleme ekranında döngü durur (sonraki kart vurgusunda yeniden başlar); oyun ekranlarında yeni uçuşu bekler.
+        if (!flying && pts.length > 0 && Math.abs(target - shown) < 0.002) {
+          if (!inGame) return;
+          raf = requestAnimationFrame(loop);
+          return;
+        }
         if (now - measuredAt > 250 || pts.length === 0) {
           measuredAt = now;
           const rr = rail.getBoundingClientRect();
@@ -66,7 +75,6 @@ export function PrizeTower({ settings, logs, progress, inGame }: Props) {
             pts.push((r.top + r.height / 2 - rr.top) / scale);
           }
         }
-        const target = inGame && telemetry.active ? telemetry.altitude * stages.length : inGame ? 0 : spot + 1;
         shown += (target - shown) * 0.18;
         const k = Math.max(0, Math.min(pts.length - 1.001, shown));
         const i = Math.floor(k);
@@ -80,8 +88,6 @@ export function PrizeTower({ settings, logs, progress, inGame }: Props) {
           lastFill = fill;
           fillRef.current.style.height = `${fill}px`;
         }
-        // bekleme ekranı: hedefe oturdu → dur
-        if (!inGame && Math.abs(target - shown) < 0.002) return;
       }
       raf = requestAnimationFrame(loop);
     };

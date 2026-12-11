@@ -78,7 +78,7 @@ export function Trail() {
     const target = flying ? 0.55 + Math.min(1, v!.thrust) * 0.45 + frame.warp * 0.4 : 0;
     s.intensity += (target - s.intensity) * Math.min(1, frame.dt * (flying ? 6 : 3));
     mat.uniforms.uInt.value = s.intensity;
-    mat.uniforms.uTime.value = frame.time;
+    mat.uniforms.uTime.value = frame.shaderTime;
 
     // sabit aralıklı örnekleme (hit-stop'ta durur)
     s.acc += frame.mdt;

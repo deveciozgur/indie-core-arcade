@@ -75,7 +75,8 @@ function GateLabel({ position, text, gold, soldOut, playing }: { position: [numb
 
   useFrame(() => {
     const g = group.current;
-    if (!g) return;
+    // bekleme ekranında etiketler görünmez (opacity 0): kamera salınımı için her karede konum yazmaya gerek yok
+    if (!g || !playing) return;
     g.updateWorldMatrix(true, false);
     const obj = LV.obj.setFromMatrixPosition(g.matrixWorld);
     // kameranın arkasındaysa gizle (drei Html ile aynı kural)
@@ -257,7 +258,7 @@ export function Gates({ settings, playing }: { settings: Settings; playing: bool
       (energyA.uniforms.uColor.value as THREE.Color).copy(col);
       (energyB.uniforms.uColor.value as THREE.Color).copy(col);
       energyA.uniforms.uAmp.value = energyB.uniforms.uAmp.value = amp;
-      energyA.uniforms.uTime.value = energyB.uniforms.uTime.value = t;
+      energyA.uniforms.uTime.value = energyB.uniforms.uTime.value = frame.shaderTime;
       energyA.uniforms.uFlow.value = f.a * 2;
       energyB.uniforms.uFlow.value = f.b * 2;
     }

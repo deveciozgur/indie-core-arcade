@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { applyPreset, estimate, matchPreset, observed, PRESETS } from '../lib/economy';
-import { cooldownLeftMs } from '../lib/store';
+import { cooldownLeftMs, isPrizeAvailable } from '../lib/store';
 import type { OutOfStockMode, PlayLog, Settings, StampMode } from '../lib/types';
 import { PrizeIcon } from './PrizeIcon';
 
@@ -22,9 +22,10 @@ export function EconomyTab({ settings, logs, onChange }: Props) {
 
   const blockedStages = useMemo(
     () =>
-      settings.stages.map((st, i) => {
+      settings.stages.map((_st, i) => {
         const locked = cooldownLeftMs(settings, logs, i + 1) > 0;
-        return locked || (st.stock <= 0 && settings.outOfStock === 'block');
+        // stok bitti veya günlük/saatlik limit doldu → "block" modunda gerçekten geçilemez (buildRuntime ile aynı kural)
+        return locked || (!isPrizeAvailable(settings, logs, i + 1) && settings.outOfStock === 'block');
       }),
     [settings, logs],
   );
@@ -114,7 +115,9 @@ export function EconomyTab({ settings, logs, onChange }: Props) {
               const e = est[i];
               const o = obs[i];
               const lock = cooldownLeftMs(settings, logs, i + 1);
-              const status = lock > 0 ? `🔒 ${Math.ceil(lock / 60000)} dk` : st.stock <= 0 ? (settings.outOfStock === 'block' ? 'TÜKENDİ · kapalı' : 'TÜKENDİ · yedek') : 'Aktif';
+              const closed = !isPrizeAvailable(settings, logs, i + 1);
+              const why = st.stock <= 0 ? 'TÜKENDİ' : 'LİMİT DOLU';
+              const status = lock > 0 ? `🔒 ${Math.ceil(lock / 60000)} dk` : closed ? (settings.outOfStock === 'block' ? `${why} · kapalı` : `${why} · yedek`) : 'Aktif';
               return (
                 <tr key={i} className={`border-b border-white/5 ${i === 7 ? 'bg-neon-gold/5' : ''}`}>
                   <td className="py-2">
@@ -127,7 +130,7 @@ export function EconomyTab({ settings, logs, onChange }: Props) {
                   <td>{st.speedMs} ms</td>
                   <td>±{Math.round(st.toleranceMs * (turboView && i < 2 ? 1 + settings.turboBonusPct / 100 : 1))} ms</td>
                   <td>%{st.winChance}</td>
-                  <td className={lock > 0 || st.stock <= 0 ? 'text-neon-red' : 'text-neon-green'}>{status}</td>
+                  <td className={lock > 0 || closed ? 'text-neon-red' : 'text-neon-green'}>{status}</td>
                   <td className="font-bold">{pct(e.pass)}</td>
                   <td>
                     <div className="flex items-center gap-2">

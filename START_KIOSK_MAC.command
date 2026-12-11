@@ -70,6 +70,15 @@ while true; do
     echo "[$(date +%H:%M:%S)] Kiosk yönetici PIN'i ile kapatıldı."
     cleanup
   fi
+  # sunucu çöktüyse yeniden başlat ve kiosk tarayıcısını kapat (bağlantı hatası sayfasında kalmasın; döngü yeniden açar)
+  if ! curl -sf --max-time 3 "$URL" 2>/dev/null | grep -q "Indie Core Launchpad"; then
+    echo "[$(date +%H:%M:%S)] Sunucu yanıt vermiyor, yeniden başlatılıyor..."
+    pkill -f "vite preview --port $PORT" 2>/dev/null
+    npm run start > .kiosk-server.log 2>&1 &
+    SERVER_PID=$!
+    for _ in $(seq 1 120); do curl -sf "$URL" 2>/dev/null | grep -q "Indie Core Launchpad" && break; sleep 0.5; done
+    pkill -f "kiosk-profile" 2>/dev/null
+  fi
   if ! pgrep -f "kiosk-profile" >/dev/null 2>&1; then
     echo "[$(date +%H:%M:%S)] Kiosk başlatıldı."
     "$BROWSER" "${FLAGS[@]}" >/dev/null 2>&1
