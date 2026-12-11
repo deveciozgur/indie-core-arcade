@@ -3,6 +3,8 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+
+## [1.1.19] - 2026-12-11
 ### Fixed
 - Desktop app: development mode (remote page, DevTools, kiosk bridge) is only enabled when the app is not packaged, so `ELECTRON_DEV_URL` is ignored on installed kiosks.
 - Desktop app: `ICLP_UPDATE_URL` only redirects the update source during the self-test (`--selftest`); in normal use it is ignored, so updates cannot be installed from an unsigned generic source through an environment variable.
