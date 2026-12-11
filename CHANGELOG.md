@@ -3,6 +3,8 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+
+## [1.1.23] - 2026-12-11
 ### Added
 - Desktop app: a hidden Windows scheduled task (watchdog) reopens the game within a minute if it is not running, while "start with Windows" is on. It does not reopen it after a PIN exit or during an update install, and uninstalling removes it.
 - Desktop app: every game is also appended to `plays.jsonl` in the data folder; if the stored logs are damaged, missing games are restored from it on the next start.
