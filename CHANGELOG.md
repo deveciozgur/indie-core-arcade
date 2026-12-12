@@ -3,6 +3,8 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+
+## [1.1.25] - 2026-12-12
 ### Changed
 - Lower CPU and GPU load on high-refresh screens: every animation loop on the page (HUD animations, prize tower, game loop, 3D scene) now runs at the same ~60 fps divisor of the screen's refresh rate, instead of only the 3D scene. Measured on a 165 Hz laptop, the app's total CPU use dropped by about 40% and the browser's main and GPU threads do less than half the work. 60 Hz screens are unchanged; button timing is not affected.
 
