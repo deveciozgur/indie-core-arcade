@@ -3,6 +3,8 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+
+## [1.1.24] - 2026-12-12
 ### Changed
 - Smoother game on high-refresh screens: the 3D scene is drawn at a steady ~60 fps that evenly divides the screen's refresh rate (e.g. every 3rd refresh at 165 Hz) instead of on every refresh. On a 165 Hz laptop this removed the 100–300 ms stutters and left the CPU mostly idle; 60 Hz screens are unchanged. Button timing is not affected.
 - The prize tower's altitude marker no longer forces a page layout on every frame, and moves at the same speed on any refresh rate.
