@@ -51,7 +51,16 @@ export function PrizeTower({ settings, logs, progress, inGame }: Props) {
     let measuredAt = -Infinity;
     let lastY = NaN;
     let lastFill = NaN;
+    let railH = 0;
+    let lastAt = 0;
     const loop = (now: number) => {
+      // en fazla ~60 kez/sn güncelle (yüksek yenilemeli ekranda her yenilemede DOM yazmaya gerek yok)
+      if (lastAt && now - lastAt < 14) {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
+      const dtMs = lastAt ? Math.min(100, now - lastAt) : 16.7;
+      lastAt = now;
       const rail = railRef.current;
       const marker = markerRef.current;
       if (rail && marker) {
@@ -67,15 +76,17 @@ export function PrizeTower({ settings, logs, progress, inGame }: Props) {
         if (now - measuredAt > 250 || pts.length === 0) {
           measuredAt = now;
           const rr = rail.getBoundingClientRect();
-          const scale = rr.height / rail.offsetHeight || 1;
-          pts = [rail.offsetHeight];
+          railH = rail.offsetHeight;
+          const scale = rr.height / railH || 1;
+          pts = [railH];
           for (const el of cardRefs.current) {
             if (!el) continue;
             const r = el.getBoundingClientRect();
             pts.push((r.top + r.height / 2 - rr.top) / scale);
           }
         }
-        shown += (target - shown) * 0.18;
+        // kare hızından bağımsız yumuşatma (60 FPS'te kare başına %18)
+        shown += (target - shown) * (1 - Math.pow(0.82, dtMs / 16.7));
         const k = Math.max(0, Math.min(pts.length - 1.001, shown));
         const i = Math.floor(k);
         const y = pts[i] + (pts[i + 1] - pts[i]) * (k - i);
@@ -83,7 +94,8 @@ export function PrizeTower({ settings, logs, progress, inGame }: Props) {
           lastY = y;
           marker.style.transform = `translateY(${y}px)`;
         }
-        const fill = Math.max(0, rail.offsetHeight - y);
+        // ray yüksekliği ölçümden okunur: stil yazdıktan sonra offsetHeight okumak her karede düzen hesabı yaptırırdı
+        const fill = Math.max(0, railH - y);
         if (fillRef.current && (Math.abs(fill - lastFill) > 0.05 || Number.isNaN(lastFill))) {
           lastFill = fill;
           fillRef.current.style.height = `${fill}px`;

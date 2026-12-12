@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
-import { addEffect, Canvas, useFrame, useThree } from '@react-three/fiber';
+import { advance, Canvas, useFrame, useThree } from '@react-three/fiber';
+import { framesPerDraw } from './frame';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { sceneBus } from '../game/bus';
@@ -267,9 +268,7 @@ function ContextGuard() {
 
 /** Motor durumunu kare başına okur (tüm bileşenlerden önce) */
 function FrameSync() {
-  // motoru R3F karesinin başında ilerlet: sahne aynı karede motorun güncel durumunu çizer (bir kare gecikme yok).
-  // Motorun kendi rAF'ı da çalışır (WebGL yoksa tek sürücü odur); aynı karede ikinci çağrı yok sayılır.
-  useEffect(() => addEffect((t) => sceneBus.engine?.tick(t)), []);
+  // motor, çizimden hemen önce FrameloopControl'de ilerletilir (sahne aynı karede motorun güncel durumunu çizer)
   useEffect(
     () =>
       sceneBus.on((e) => {
@@ -661,12 +660,45 @@ function Lights() {
   );
 }
 
-/** ESC menüsü: render döngüsünü durdur (son kare ekranda donar, GPU boşta kalır) / devam ettir */
+/**
+ * Çizim hızı: sahne ekran yenilemesinin tam böleninde, ~60 FPS'te çizilir (60 Hz → her kare, 120/144 Hz → 2'de 1,
+ * 165 Hz → 3'te 1). Yüksek yenilemeli ekranlarda her yenilemede çizmek GPU'yu 2–3 kat yorar ve yetişemeyince kareler
+ * düzensizleşir; tam bölen sayesinde kare aralıkları eşit kalır. Oyun zamanlaması etkilenmez (tuşlar kendi zaman
+ * damgasıyla değerlendirilir, motorun kendi döngüsü her yenilemede çalışır).
+ * ESC menüsü / yönetici katmanı: döngü durur (son kare ekranda donar, GPU boşta kalır).
+ */
 function FrameloopControl({ paused }: { paused: boolean }) {
-  const setFrameloop = useThree((s) => s.setFrameloop);
+  const get = useThree((s) => s.get);
   useEffect(() => {
-    setFrameloop(paused ? 'never' : 'always');
-  }, [paused, setFrameloop]);
+    // R3F kendi döngüsünde bu sahneyi çizmez (frameloop="never"); her kare buradan, tam bölen hızında çizilir.
+    // invalidate() kullanılmıyor: React prop güncellemeleri ek kare isteyebiliyor, sayım kayıyordu.
+    if (paused) return;
+    // yenileme hızı: son 30 yenileme aralığının ortancası (ekran değişirse kendini ayarlar)
+    const gaps: number[] = [];
+    let last = 0;
+    let n = 1;
+    let count = 0;
+    let raf = requestAnimationFrame(function loop(t) {
+      raf = requestAnimationFrame(loop);
+      if (last) {
+        gaps.push(t - last);
+        if (gaps.length > 30) gaps.shift();
+        if (gaps.length === 30 && count % 30 === 0) {
+          const med = [...gaps].sort((a, b) => a - b)[15];
+          n = framesPerDraw(1000 / med);
+        }
+      }
+      last = t;
+      if (count++ % n !== 0) return;
+      // motoru önce ilerlet: sahne aynı karede motorun güncel durumunu çizer (motor ms zaman damgası bekler)
+      sceneBus.engine?.tick(t);
+      const state = get();
+      // ilk karede (açılış / ESC'den dönüş) saat buradan başlar: useFrame'e dev bir delta gitmez
+      if (count === 1) state.clock.elapsedTime = t / 1000;
+      advance(t / 1000, false, state);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [paused, get]);
   return null;
 }
 
@@ -689,6 +721,7 @@ export const Scene3D = memo(function Scene3D({ settings, playing, paused = false
       // Tone mapping postprocessing zincirinde (ACES Filmic); pozlama buradan okunur.
       gl={{ antialias: false, alpha: false, powerPreference: 'high-performance', toneMapping: THREE.NoToneMapping, toneMappingExposure: 1.25, stencil: false }}
       camera={{ fov: 50, near: 0.1, far: 2000, position: [0, -0.65, 6.8] }}
+      frameloop="never"
     >
       <color attach="background" args={['#070913']} />
       <FrameloopControl paused={paused} />

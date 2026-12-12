@@ -47,6 +47,17 @@ export const frame = {
 };
 
 /** Hit-stop süresi (sn): PERFECT vuruşta 40 ms dramatik duraksama, diğerlerinde 35 ms. Yalnızca görsel; motor zamanlamasını etkilemez. */
+/**
+ * Sahne kaç ekran yenilemesinde bir çizilir: 60 FPS'e en yakın tam bölen, 50 FPS'in altına inmeden
+ * (60 → 1, 75 → 1, 90 → 1, 100 → 2, 120 → 2, 144 → 2 (72 FPS), 165 → 3 (55 FPS), 240 → 4).
+ */
+export function framesPerDraw(refreshHz: number) {
+  if (!(refreshHz > 0) || !Number.isFinite(refreshHz)) return 1;
+  let n = Math.max(1, Math.round(refreshHz / 60));
+  if (n > 1 && refreshHz / n < 50) n--;
+  return n;
+}
+
 export const hitStopFor = (grade: string) => (grade === 'perfect' ? 0.04 : 0.035);
 
 export const PALETTE = {
