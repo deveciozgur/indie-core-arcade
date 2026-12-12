@@ -1,0 +1,6 @@
+#!/bin/sh
+# graphify: kod grafını tazeler. Asıl betik git'te değil, .git/hooks/post-checkout içinde
+# (graphify hook install yazar); yoksa hiçbir şey yapmaz.
+h="$(git rev-parse --git-common-dir)/hooks/post-checkout"
+[ -x "$h" ] && exec "$h" "$@"
+exit 0

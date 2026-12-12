@@ -84,3 +84,13 @@ React 19 + TypeScript 7 + Vite 8 (Rolldown; `vite.config.ts` imports use explici
 - `Ctrl+Shift+Enter` → +1 play credit (used when `requireApproval` is on). This and `Ctrl+Shift+T` ask for the PIN (`staffpin` admin state, action runs after success) unless a PIN was entered in the last 4 h (`STAFF_UNLOCK_MS`, in-memory `staffUntil`; the settings PIN also unlocks)
 - `Ctrl+Shift+T` → toggles Turbo Boost for the next game (takes effect only when `stampMode: 'staff'`; consumed on start, shown on the attract screen)
 - `Esc` → pause menu (`PauseMenu`) on every screen incl. the attract demo: freezes the game/demo engine (`pause()`/`resume()` shift all time anchors), the R3F frameloop (`never`), scene events and audio (`audio.setPaused`). Items: Oyuna Dön, Ses, Ayarlar (PIN "Ayarlar İçin PIN Girin" → admin), Oyundan Çık (PIN "Oyundan Çıkmak İçin PIN Girin" → direct quit). Esc inside the admin panel closes it and returns to the menu; Esc on the admin PIN, exit PIN or exit confirmation cancels it and clears the entered digits. The menu auto-closes after 30 s idle. App's Esc handler calls `stopImmediatePropagation`, so screen-level Esc listeners never fire.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
