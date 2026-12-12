@@ -1,3 +1,5 @@
+// kare hızı sınırı: diğer tüm modüllerden önce yüklenmeli (bkz. lib/frameCapInstall.ts)
+import './lib/frameCapInstall';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';

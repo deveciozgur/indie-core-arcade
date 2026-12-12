@@ -214,29 +214,40 @@ function SpaceDust() {
 }
 
 /**
- * Shader ön-derleme: gizli nesneler (zafer sahnesi, şok dalgaları, kıvılcımlar, iz...) ilk kez
- * göründüğünde GPU program derlemesi kare takılmasına yol açar. Açılışta hepsini geçici olarak
- * görünür yapıp derliyoruz → oyun sırasında takılma olmaz.
+ * Shader ön-derleme: gizli nesneler (zafer sahnesi, şok dalgaları, kıvılcımlar, iz, yüksek irtifa gökyüzü...) ilk kez
+ * göründüğünde GPU program derlemesi oyunu 60–130 ms dondurur. Açılışta tüm sahne malzemeleri derlenir.
+ *
+ * Program anahtarı çizim hedefine bağlıdır (çıkış renk uzayı): sahne doğrudan ekrana değil postprocessing zincirinin
+ * ara hedefine çizildiği için derleme de bir ara hedef bağlıyken yapılmalı. Hedefsiz (ekrana) derlenen programlar
+ * hiç kullanılmaz; gerçek programlar yine uçuş sırasında derlenirdi (yüksek irtifadaki donmaların nedeni buydu).
+ * compile() gizli nesneleri de dolaşır; görünürlükleri değiştirilmez (gizli bir ışık görünür sayılırsa ışık sayısı,
+ * dolayısıyla program anahtarı değişir). Ortam haritası grafik moduna göre değiştiği için mod değişince yinelenir.
  */
 function Precompile() {
   const { gl, scene, camera } = useThree();
+  const cinematic = useCinematic();
   useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      const hidden: THREE.Object3D[] = [];
-      scene.traverse((o) => {
-        if (!o.visible) {
-          hidden.push(o);
-          o.visible = true;
-        }
-      });
+    const rt = new THREE.WebGLRenderTarget(1, 1);
+    const compile = () => {
+      const prev = gl.getRenderTarget();
+      gl.setRenderTarget(rt);
       try {
-        gl.compile(scene, camera);
+        gl.compile(scene, camera); // engellemez: derleme sürücüde paralel yürür (KHR_parallel_shader_compile)
+      } catch {
+        /* derleme hatası çizimde zaten görünür; ön-derleme sessizce atlanır */
       } finally {
-        for (const o of hidden) o.visible = false;
+        gl.setRenderTarget(prev);
       }
-    });
-    return () => cancelAnimationFrame(id);
-  }, [gl, scene, camera]);
+    };
+    // ilk karelerden sonra (tüm bileşenler ve ortam haritası yerleşsin), bir de geç bağlananlar için 1,5 sn sonra
+    const id = requestAnimationFrame(() => requestAnimationFrame(compile));
+    const late = window.setTimeout(compile, 1500);
+    return () => {
+      cancelAnimationFrame(id);
+      clearTimeout(late);
+      rt.dispose();
+    };
+  }, [gl, scene, camera, cinematic]);
   return null;
 }
 
