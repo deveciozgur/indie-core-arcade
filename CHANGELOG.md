@@ -3,6 +3,9 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Fixed
+- Frequent short hitches (30–70 ms) on high-refresh screens when the GPU is busy: the frame limiter added in 1.1.25 used timers to skip refreshes, and late timers often missed the target refresh. It now follows the display refresh only, and after a long frame it continues at the next refresh instead of waiting a full cycle.
+- Correction to the 1.1.25 notes: repeated measurements did not confirm the reported ~40% lower CPU use; total CPU use is about the same as in 1.1.24. The fix for the mid-flight shader freezes is unaffected.
 
 ## [1.1.25] - 2026-12-12
 ### Changed
