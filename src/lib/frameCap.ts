@@ -2,7 +2,7 @@ import { framesPerDraw } from '../three/frame';
 
 /**
  * Kare hızı sınırı: yüksek yenilemeli ekranlarda (120/144/165 Hz) sayfadaki TÜM requestAnimationFrame
- * geri çağrıları ekran hızının tam böleninde, ~60 FPS'te çalışır (165 Hz → her 3. yenileme, 55 FPS).
+ * geri çağrıları ekran hızının tam böleninde, en az 60 FPS'te çalışır (165 Hz → her 2. yenileme, 82,5 FPS).
  * Böylece yalnızca 3B sahne değil HUD animasyonları (framer-motion), ödül kulesi ve motor döngüsü de
  * saniyede 165 kez stil/boya/commit işi yapmaz (izlemede ana iş parçacığı karesi ~yarıya iniyor).
  * 60 Hz ekranda bölen 1'dir: davranış tarayıcının kendi rAF'ı ile aynıdır.
@@ -33,12 +33,14 @@ export function createFrameCap({ raf, onError = () => {} }: FrameCapDeps) {
   const gaps: number[] = [];
 
   const pump = (t: number) => {
-    // yenileme hızı: son 30 yenileme aralığının ortancası (ekran değişirse kendini ayarlar)
+    // yenileme hızı: son 30 yenileme aralığının alt %20'lik değeri (ekran değişirse kendini ayarlar). Ortanca değil:
+    // GPU yük altındayken atlanan yenilemeler ortancayı büyütüp ekranı yavaş sanmaya, bölenin düşmesine ve sahnenin
+    // daha da sık çizilmesine yol açardı.
     if (last) {
       gaps.push(t - last);
       if (gaps.length > 30) gaps.shift();
       if (gaps.length === 30 && ++seen % 30 === 0) {
-        interval = [...gaps].sort((a, b) => a - b)[15];
+        interval = [...gaps].sort((a, b) => a - b)[6];
         n = framesPerDraw(1000 / interval);
       }
     }

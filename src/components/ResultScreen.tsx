@@ -5,7 +5,7 @@ import { DEFAULT_STAGES } from '../lib/defaults';
 import { todayTop } from '../lib/leaderboard';
 import { sceneBus } from '../game/bus';
 import { frame } from '../three/frame';
-import { Prize3D } from '../three/Prize3D';
+import { PrizeStage } from '../three/PrizeStage';
 import { PrizeIcon } from './PrizeIcon';
 import { webglAvailable } from '../lib/recovery';
 
@@ -16,6 +16,9 @@ interface Props {
 }
 
 const CONFETTI = ['#ff4757', '#ffa502', '#ffd32a', '#2ed573', '#00d2d3', '#6c5ce7', '#f472b6', '#ffffff'];
+/** konfetilerin düşmeye başlama aralığı ve eklenme adımı (sn) */
+const CONFETTI_SPREAD = 2.2;
+const CONFETTI_STEP = 0.1;
 
 /** Oyun sonu: yaylı animasyonla fırlayan dev Ödül Kartı */
 export function ResultScreen({ settings, log, onDone, paused = false }: Props & { paused?: boolean }) {
@@ -83,16 +86,25 @@ export function ResultScreen({ settings, log, onDone, paused = false }: Props & 
     () =>
       Array.from({ length: stage ? (gold ? 150 : 100) : 0 }, (_, i) => ({
         x: Math.random() * 1920,
-        delay: Math.random() * 2.2,
+        delay: Math.random() * CONFETTI_SPREAD,
         dur: 2.4 + Math.random() * 2.4,
         rot: Math.random() * 900 - 450,
         sway: (Math.random() - 0.5) * 200,
         color: CONFETTI[i % CONFETTI.length],
         w: 12 + Math.random() * 14,
         shape: i % 3,
-      })),
+      })).sort((a, b) => a.delay - b.delay),
     [stage, gold],
   );
+
+  // konfetiler tek karede değil, düşme sıralarına göre parça parça eklenir: hepsi ayrı bir GPU katmanı olduğundan
+  // aynı anda oluşturulmaları ekran açılırken 35–70 ms takılma yaratıyordu (görünüm aynı)
+  const [confettiAt, setConfettiAt] = useState(0);
+  useEffect(() => {
+    if (confettiAt >= CONFETTI_SPREAD) return;
+    const id = window.setTimeout(() => setConfettiAt((v) => v + CONFETTI_STEP), CONFETTI_STEP * 1000);
+    return () => clearTimeout(id);
+  }, [confettiAt]);
 
   let headline: string;
   let headColor: string;
@@ -143,14 +155,14 @@ export function ResultScreen({ settings, log, onDone, paused = false }: Props & 
         />
       )}
 
-      {confetti.map((c, i) => (
+      {confetti.map((c, i) => c.delay < confettiAt && (
         <motion.div
           key={i}
           className="absolute top-0"
           style={{ left: c.x, width: c.shape === 2 ? c.w * 0.7 : c.w, height: c.shape === 0 ? c.w * 0.5 : c.w * 0.7, background: c.color, borderRadius: c.shape === 2 ? '50%' : 4 }}
           initial={{ y: -40, x: 0, rotate: 0 }}
           animate={{ y: 1140, x: c.sway, rotate: c.rot }}
-          transition={{ delay: c.delay, duration: c.dur, repeat: Infinity, ease: 'linear' }}
+          transition={{ duration: c.dur, repeat: Infinity, ease: 'linear' }}
         />
       ))}
 
@@ -193,7 +205,7 @@ export function ResultScreen({ settings, log, onDone, paused = false }: Props & 
                   className="grid h-[230px] w-[230px] shrink-0 place-items-center rounded-full"
                   style={{ background: gold ? 'radial-gradient(circle, #fff3b0, #ffd32a)' : 'radial-gradient(circle, #ffffff, #e0e7ff)', boxShadow: `0 10px 0 ${edge}` }}
                 >
-                  {webglAvailable() && !stage.image && stage.icon === DEFAULT_STAGES[log.prizeStage! - 1]?.icon ? <Prize3D index={log.prizeStage! - 1} size={250} pedestal={log.prizeStage === 8} speed={0.9} /> : <PrizeIcon stage={stage} index={log.prizeStage! - 1} size={170} />}
+                  {webglAvailable() && !stage.image && stage.icon === DEFAULT_STAGES[log.prizeStage! - 1]?.icon ? <PrizeStage index={log.prizeStage! - 1} size={250} pedestal={log.prizeStage === 8} speed={0.9} /> : <PrizeIcon stage={stage} index={log.prizeStage! - 1} size={170} />}
                 </motion.div>
                 <div className="min-w-0 max-w-[600px] text-left">
                   <div className="inline-block rounded-full bg-[#eef1fb] px-4 py-1 font-display text-[20px] font-bold text-ink/60">{log.backup ? 'Durak ödülü tükendi · yedek ödül' : `Durak ${log.prizeStage} ödülü`}</div>

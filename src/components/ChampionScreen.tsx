@@ -4,7 +4,7 @@ import { sceneBus } from '../game/bus';
 import { DEFAULT_STAGES } from '../lib/defaults';
 import type { PlayLog, Settings } from '../lib/types';
 import { frame } from '../three/frame';
-import { Prize3D } from '../three/Prize3D';
+import { PrizeStage } from '../three/PrizeStage';
 import { PinPad } from './PinPad';
 import { PrizeIcon } from './PrizeIcon';
 import { webglAvailable } from '../lib/recovery';
@@ -120,7 +120,7 @@ export function ChampionScreen({ settings, log, onDone }: Props) {
                 className="grid h-[300px] w-[300px] shrink-0 place-items-center rounded-full"
                 style={{ background: 'radial-gradient(circle, #fff7c2, #ffd32a 60%, #ffa502)', boxShadow: '0 0 60px rgba(255,211,42,.7), 0 12px 0 #c98a00' }}
               >
-                {showModel ? <Prize3D index={idx} size={320} pedestal={log.prizeStage === 8} speed={0.9} /> : <PrizeIcon stage={stage} index={idx} size={220} />}
+                {showModel ? <PrizeStage index={idx} size={320} pedestal={log.prizeStage === 8} speed={0.9} /> : <PrizeIcon stage={stage} index={idx} size={220} />}
               </motion.div>
               <div className="min-w-0 max-w-[700px] text-left">
                 <div className="inline-block rounded-full bg-gold px-5 py-1.5 font-display text-[24px] font-bold text-[#1e1b4b]">{log.summit ? 'ZİRVE · ' : ''}Durak {log.prizeStage} Büyük Ödülü</div>

@@ -2,16 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { framesPerDraw } from './frame';
 
 describe('framesPerDraw', () => {
-  it("60 FPS'e en yakın tam bölen, 50 FPS altına inmeden", () => {
+  it("60 FPS altına inmeyen en büyük tam bölen", () => {
     const cases: [number, number][] = [
       [60, 1],
       [50, 1],
       [75, 1],
       [90, 1],
-      [100, 2],
+      [59.94, 1],
+      [100, 1],
+      [119.88, 2],
       [120, 2],
       [144, 2],
-      [165, 3],
+      [165, 2],
+      [180, 3],
       [240, 4],
     ];
     for (const [hz, n] of cases) expect(framesPerDraw(hz), `${hz} Hz`).toBe(n);

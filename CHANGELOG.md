@@ -3,6 +3,13 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Changed
+- At least 60 fps on every screen: high-refresh screens now use the largest whole divisor of the refresh rate that stays at or above 60 fps (165 Hz: 82.5 fps instead of 55; 144 Hz: 72; 120 and 240 Hz: 60). The automatic graphics fallback now steps in below 60 fps (about 56 on 60 Hz screens) instead of 52.
+- A short start-up screen ("Fırlatma rampası hazırlanıyor…" / "Preparing the launch pad…", about 2.5 s) prepares the in-game effects, so the first game after an update stutters less.
+
+### Fixed
+- Hitches of 70–130 ms when the result or champion screen opened: the spinning prize model reuses the 3D context prepared at start-up instead of creating a new one, and the confetti is added in small steps.
+- The refresh rate could be underestimated while the GPU was busy, and a second frame divider briefly dropped the 3D scene to about 40 fps after start-up or a screen change.
 
 ## [1.1.26] - 2026-12-13
 ### Fixed

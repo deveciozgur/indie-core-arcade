@@ -46,15 +46,15 @@ describe('createFrameCap', () => {
     expect(s.runs).toBe(120);
   });
 
-  it('165 Hz ekranda ölçümden sonra her 3. yenilemede çalışır', () => {
+  it('165 Hz ekranda ölçümden sonra her 2. yenilemede çalışır', () => {
     const d = fakeDisplay(165);
     const cap = createFrameCap({ raf: d.raf });
     const s = loopOn(cap);
     d.vsync(120); // ölçüm süresi
-    expect(cap.divisor()).toBe(3);
+    expect(cap.divisor()).toBe(2);
     const before = s.runs;
     d.vsync(165);
-    expect(s.runs - before).toBe(55);
+    expect(s.runs - before).toBeCloseTo(82.5, -0.5);
   });
 
   it('144 Hz → 2, 240 Hz → 4', () => {
@@ -123,7 +123,7 @@ describe('createFrameCap (ekran değişimi)', () => {
     const cap = createFrameCap({ raf: d.raf });
     const s = loopOn(cap);
     d.vsync(120);
-    expect(cap.divisor()).toBe(3);
+    expect(cap.divisor()).toBe(2);
     d.hz = 60;
     d.vsync(120);
     expect(cap.divisor()).toBe(1);
@@ -133,16 +133,28 @@ describe('createFrameCap (ekran değişimi)', () => {
   });
 });
 
+describe('createFrameCap (yenileme ölçümü)', () => {
+  it('yenilemelerin çoğu atlansa da ekran hızını yavaş sanmaz (bölen 1e düşmez)', () => {
+    const d = fakeDisplay(165);
+    const cap = createFrameCap({ raf: d.raf });
+    let k = 0;
+    // çoğu kare bir yenileme kaçırıyor (ağır yük), dörtte biri zamanında
+    loopOn(cap, () => d.busy(k++ % 4 === 0 ? 1 : 8));
+    d.vsync(165 * 4);
+    expect(cap.divisor()).toBe(2);
+  });
+});
+
 describe('createFrameCap (yük altında)', () => {
-  // 165 Hz, her kare 20 ms sürüyor (3 yenilemeden uzun): kare bitince ilk yenilemede çalışmalı,
-  // n (=3) yenileme daha beklememeli. Yenileme sayan eski sürüm: ~6 yenileme (36 ms) aralık.
+  // 165 Hz, her kare 20 ms sürüyor (2 yenilemeden uzun): kare bitince ilk yenilemede çalışmalı,
+  // n (=2) yenileme daha beklememeli. Yenileme sayan eski sürüm: ~6 yenileme (36 ms) aralık.
   {
     it('uzun karelerden sonra fazladan beklemez', () => {
       const d = fakeDisplay(165);
       const cap = createFrameCap({ raf: d.raf });
       const s = loopOn(cap);
       d.vsync(120); // ölçüm (yük yok)
-      expect(cap.divisor()).toBe(3);
+      expect(cap.divisor()).toBe(2);
       s.work = () => d.busy(20);
       d.vsync(30);
       const from = s.times.length;
@@ -153,7 +165,7 @@ describe('createFrameCap (yük altında)', () => {
     });
   }
 
-  it('yük kalkınca yeniden her 3. yenilemede çalışır', () => {
+  it('yük kalkınca yeniden her 2. yenilemede çalışır', () => {
     const d = fakeDisplay(165);
     const cap = createFrameCap({ raf: d.raf });
     const s = loopOn(cap);
@@ -164,6 +176,6 @@ describe('createFrameCap (yük altında)', () => {
     d.vsync(30);
     const runs = s.runs;
     d.vsync(165);
-    expect(s.runs - runs).toBe(55);
+    expect(s.runs - runs).toBeCloseTo(82.5, -0.5);
   });
 });

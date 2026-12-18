@@ -29,7 +29,7 @@ interface Props {
   onEnd: (r: GameResult, score: number) => void;
 }
 
-interface Pop {
+export interface Pop {
   id: number;
   text: string;
   sub?: string;
@@ -231,28 +231,8 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
               animate={{ scale: [0, 1.35, 0.92, 1], rotate: [-25, 10, -6, -4], y: 0 }}
               exit={{ scale: 0.4, opacity: 0, y: -40 }}
               transition={{ duration: 0.55, times: [0, 0.4, 0.7, 1] }}
-              className="grid place-items-center rounded-full text-center"
-              style={(() => {
-                // koyu cam rozet + seviye rengi neon halka (yeşil → turuncu → altın)
-                const c = p.combo >= 8 ? '#ffd32a' : p.combo >= 5 ? '#ffa502' : '#2ed573';
-                const size = p.combo >= 8 ? 170 : 120 + p.combo * 6;
-                return {
-                  width: size,
-                  height: size,
-                  background: `radial-gradient(circle at 35% 28%, ${c}55, rgba(7,9,19,.78) 62%)`,
-                  backdropFilter: 'blur(8px)',
-                  WebkitBackdropFilter: 'blur(8px)',
-                  border: `3px solid ${c}`,
-                  boxShadow: `0 0 ${18 + p.combo * 5}px ${c}, inset 0 0 22px ${c}66`,
-                };
-              })()}
             >
-              <div>
-                <div className="font-display font-bold leading-none text-white" style={{ fontSize: p.combo >= 8 ? 64 : 54, textShadow: `0 0 14px ${p.combo >= 8 ? '#ffd32a' : p.combo >= 5 ? '#ffa502' : '#2ed573'}` }}>
-                  x{p.combo}
-                </div>
-                <div className="font-display text-[18px] font-bold tracking-wider text-white/90">{p.combo >= 8 ? 'ZİRVE!' : 'KOMBO'}</div>
-              </div>
+              <ComboBadge combo={p.combo} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -262,9 +242,7 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
       <AnimatePresence>
         {count !== null && (
           <motion.div key={count} initial={{ scale: 2.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 13 }} className="absolute left-0 right-0 top-[230px] text-center">
-            <span className="font-display font-bold leading-none text-outline" style={{ fontSize: count === 0 ? 150 : 260, color: count === 0 ? '#ff4757' : ['#2ed573', '#ffa502', '#00d2d3'][count - 1] }}>
-              {count === 0 ? 'ATEŞLE!' : count}
-            </span>
+            <CountText n={count} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -281,22 +259,7 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
               transition={{ duration: 1.45, times: [0, 0.16, 0.3, 1], ease: ['easeOut', 'easeInOut', 'easeIn'] }}
               className="absolute text-center"
             >
-              {x.neon ? (
-                // neon PERFECT: çift renkli parlama + kısa titreşimli ışık patlaması
-                <motion.div
-                  className="whitespace-nowrap font-display font-bold italic leading-none tracking-wide"
-                  style={{ color: x.color, fontSize: 118, WebkitTextStroke: '3px #00e5ff', textShadow: '0 0 10px #00f0ff, 0 0 28px #00f0ff, 0 0 60px #ff2bd6, 0 0 110px #ff2bd6' }}
-                  animate={{ opacity: [1, 0.55, 1, 0.8, 1], filter: ['brightness(2.2)', 'brightness(1)', 'brightness(1.6)', 'brightness(1)', 'brightness(1)'] }}
-                  transition={{ duration: 0.42, times: [0, 0.18, 0.36, 0.6, 1] }}
-                >
-                  {x.text}
-                </motion.div>
-              ) : (
-                <div className="whitespace-nowrap font-display text-[96px] font-bold leading-none text-outline" style={{ color: x.color, fontSize: x.text.startsWith('KOMBO') ? 64 : 96, marginTop: x.text.startsWith('KOMBO') ? 150 : 0 }}>
-                  {x.text}
-                </div>
-              )}
-              {x.sub && <div className="mt-2 font-display text-[30px] font-bold text-white text-outline">{x.sub}</div>}
+              <PopText x={x} />
             </motion.div>
           ))}
         </AnimatePresence>
@@ -360,4 +323,62 @@ function DecisionTimer({ engine }: { engine: MutableRefObject<GameEngine | null>
     return () => cancelAnimationFrame(raf);
   }, [engine]);
   return <div ref={ref} className="font-body text-[16px] font-medium text-white/90" />;
+}
+
+/** geri sayım rakamı / "ATEŞLE!" */
+export function CountText({ n }: { n: number }) {
+  return (
+    <span className="font-display font-bold leading-none text-outline" style={{ fontSize: n === 0 ? 150 : 260, color: n === 0 ? '#ff4757' : ['#2ed573', '#ffa502', '#00d2d3'][n - 1] }}>
+      {n === 0 ? 'ATEŞLE!' : n}
+    </span>
+  );
+}
+
+/** isabet yazısı (PERFECT!, HARİKA!, ...) */
+export function PopText({ x }: { x: Pop }) {
+  return (
+    <>
+      {x.neon ? (
+        // neon PERFECT: çift renkli parlama + kısa titreşimli ışık patlaması
+        <motion.div
+          className="whitespace-nowrap font-display font-bold italic leading-none tracking-wide"
+          style={{ color: x.color, fontSize: 118, WebkitTextStroke: '3px #00e5ff', textShadow: '0 0 10px #00f0ff, 0 0 28px #00f0ff, 0 0 60px #ff2bd6, 0 0 110px #ff2bd6' }}
+          animate={{ opacity: [1, 0.55, 1, 0.8, 1], filter: ['brightness(2.2)', 'brightness(1)', 'brightness(1.6)', 'brightness(1)', 'brightness(1)'] }}
+          transition={{ duration: 0.42, times: [0, 0.18, 0.36, 0.6, 1] }}
+        >
+          {x.text}
+        </motion.div>
+      ) : (
+        <div className="whitespace-nowrap font-display text-[96px] font-bold leading-none text-outline" style={{ color: x.color, fontSize: x.text.startsWith('KOMBO') ? 64 : 96, marginTop: x.text.startsWith('KOMBO') ? 150 : 0 }}>
+          {x.text}
+        </div>
+      )}
+      {x.sub && <div className="mt-2 font-display text-[30px] font-bold text-white text-outline">{x.sub}</div>}
+    </>
+  );
+}
+
+/** kombo rozeti: koyu cam + seviye rengi neon halka (yeşil → turuncu → altın) */
+export function ComboBadge({ combo }: { combo: number }) {
+  const c = combo >= 8 ? '#ffd32a' : combo >= 5 ? '#ffa502' : '#2ed573';
+  const size = combo >= 8 ? 170 : 120 + combo * 6;
+  const style = {
+    width: size,
+    height: size,
+    background: `radial-gradient(circle at 35% 28%, ${c}55, rgba(7,9,19,.78) 62%)`,
+    backdropFilter: 'blur(8px)',
+    WebkitBackdropFilter: 'blur(8px)',
+    border: `3px solid ${c}`,
+    boxShadow: `0 0 ${18 + combo * 5}px ${c}, inset 0 0 22px ${c}66`,
+  };
+  return (
+    <div className="grid place-items-center rounded-full text-center" style={style}>
+      <div>
+        <div className="font-display font-bold leading-none text-white" style={{ fontSize: combo >= 8 ? 64 : 54, textShadow: `0 0 14px ${combo >= 8 ? '#ffd32a' : combo >= 5 ? '#ffa502' : '#2ed573'}` }}>
+          x{combo}
+        </div>
+        <div className="font-display text-[18px] font-bold tracking-wider text-white/90">{combo >= 8 ? 'ZİRVE!' : 'KOMBO'}</div>
+      </div>
+    </div>
+  );
 }

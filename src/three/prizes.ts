@@ -171,7 +171,22 @@ let snapshots: string[] | null = null;
 let pending: Promise<string[]> | null = null;
 const listeners = new Set<() => void>();
 
-/** 8 ödülü bir kez offscreen render edip "3D render" ikonlarına dönüştürür (tek geçici WebGL bağlamı) */
+/**
+ * Ödül stüdyosu: ikonları çizen WebGL bağlamı, iş bitince atılmaz. Sonuç / şampiyon ekranındaki dönen ödül modeli
+ * (PrizeStage) aynı bağlamı ve derlenmiş programları kullanır: oyun biterken yeni bağlam kurup shader derlemek
+ * 55–90 ms'lik bir takılma yaratıyordu.
+ */
+export interface PrizeStudio {
+  canvas: HTMLCanvasElement;
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  cam: THREE.PerspectiveCamera;
+}
+let studio: PrizeStudio | null = null;
+/** Hazır stüdyo; ikonlar henüz çizilmediyse ya da bağlam kaybedildiyse null (çağıran Prize3D'ye düşer) */
+export const prizeStudio = () => (studio && !studio.renderer.getContext().isContextLost() ? studio : null);
+
+/** 8 ödülü bir kez offscreen render edip "3D render" ikonlarına dönüştürür (bağlam prizeStudio() için saklanır) */
 export function getPrizeSnapshots(): Promise<string[]> {
   if (snapshots) return Promise.resolve(snapshots);
   if (pending) return pending;
@@ -207,13 +222,22 @@ export function getPrizeSnapshots(): Promise<string[]> {
         renderer.render(scene, cam);
         out.push(canvas.toDataURL('image/png'));
         scene.remove(m);
+        // materyaller bilerek bırakılır: derlenmiş programlar bellekte kalsın (stüdyo yeniden kullanılıyor)
         m.traverse((o) => {
           if (o instanceof THREE.Mesh) o.geometry.dispose();
         });
       }
+      // kaide de bir kez çizilir (programı hazır olsun); ikonlara girmez
+      const ped = buildPedestal();
+      scene.add(ped);
+      renderer.render(scene, cam);
+      scene.remove(ped);
       pmrem.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
+      // sonuç ekranındaki ışıklandırma (Prize3D ile aynı)
+      scene.environmentIntensity = 0.8;
+      rim.intensity = 2.4;
+      canvas.addEventListener('webglcontextlost', () => (studio = null));
+      studio = { canvas, renderer, scene, cam };
       snapshots = out;
       for (const l of listeners) l();
       resolve(out);

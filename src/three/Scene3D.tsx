@@ -1,6 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { advance, Canvas, useFrame, useThree } from '@react-three/fiber';
-import { framesPerDraw } from './frame';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { sceneBus } from '../game/bus';
@@ -672,10 +671,10 @@ function Lights() {
 }
 
 /**
- * Çizim hızı: sahne ekran yenilemesinin tam böleninde, ~60 FPS'te çizilir (60 Hz → her kare, 120/144 Hz → 2'de 1,
- * 165 Hz → 3'te 1). Yüksek yenilemeli ekranlarda her yenilemede çizmek GPU'yu 2–3 kat yorar ve yetişemeyince kareler
+ * Çizim hızı: sahne ekran yenilemesinin tam böleninde, en az 60 FPS'te çizilir (60 Hz → her kare, 120/144/165 Hz → 2'de 1;
+ * bölme lib/frameCap.ts'de). Yüksek yenilemeli ekranlarda her yenilemede çizmek GPU'yu 2–3 kat yorar ve yetişemeyince kareler
  * düzensizleşir; tam bölen sayesinde kare aralıkları eşit kalır. Oyun zamanlaması etkilenmez (tuşlar kendi zaman
- * damgasıyla değerlendirilir, motorun kendi döngüsü her yenilemede çalışır).
+ * damgasıyla değerlendirilir, motorun kendi döngüsü de aynı hızda çalışır).
  * ESC menüsü / yönetici katmanı: döngü durur (son kare ekranda donar, GPU boşta kalır).
  */
 function FrameloopControl({ paused }: { paused: boolean }) {
@@ -684,28 +683,17 @@ function FrameloopControl({ paused }: { paused: boolean }) {
     // R3F kendi döngüsünde bu sahneyi çizmez (frameloop="never"); her kare buradan, tam bölen hızında çizilir.
     // invalidate() kullanılmıyor: React prop güncellemeleri ek kare isteyebiliyor, sayım kayıyordu.
     if (paused) return;
-    // yenileme hızı: son 30 yenileme aralığının ortancası (ekran değişirse kendini ayarlar)
-    const gaps: number[] = [];
-    let last = 0;
-    let n = 1;
-    let count = 0;
+    // Kare hızı burada ayrıca bölünmez: rAF zaten lib/frameCap.ts tarafından ekran hızının tam böleninde çağrılıyor.
+    // İkinci bir bölen, açılışta / ekran değişince sahneyi kısa süre 41 FPS'e düşürüyordu.
+    let first = true;
     let raf = requestAnimationFrame(function loop(t) {
       raf = requestAnimationFrame(loop);
-      if (last) {
-        gaps.push(t - last);
-        if (gaps.length > 30) gaps.shift();
-        if (gaps.length === 30 && count % 30 === 0) {
-          const med = [...gaps].sort((a, b) => a - b)[15];
-          n = framesPerDraw(1000 / med);
-        }
-      }
-      last = t;
-      if (count++ % n !== 0) return;
       // motoru önce ilerlet: sahne aynı karede motorun güncel durumunu çizer (motor ms zaman damgası bekler)
       sceneBus.engine?.tick(t);
       const state = get();
       // ilk karede (açılış / ESC'den dönüş) saat buradan başlar: useFrame'e dev bir delta gitmez
-      if (count === 1) state.clock.elapsedTime = t / 1000;
+      if (first) state.clock.elapsedTime = t / 1000;
+      first = false;
       advance(t / 1000, false, state);
     });
     return () => cancelAnimationFrame(raf);

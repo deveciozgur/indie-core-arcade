@@ -15,6 +15,7 @@ import { ChampionScreen, isChampionLog } from './components/ChampionScreen';
 import { demoFlight } from './game/demo';
 import { desktop, useUpdateStatus } from './lib/desktop';
 import { EdgeFlash } from './components/EdgeFlash';
+import { HudWarmup } from './components/HudWarmup';
 import { ScaledStage } from './components/ScaledStage';
 import { StampSelect } from './components/StampSelect';
 import { SoundBadge } from './components/SoundBadge';
@@ -394,6 +395,8 @@ export default function App() {
 
       <PrizeTower settings={settings} logs={logs} progress={progress} inGame={playing} />
 
+      {/* açılışta bir kez: oyun içi efektlerin GPU programları önceden derlensin */}
+      <HudWarmup />
 
       <AnimatePresence>
         {screen === 'info' && (

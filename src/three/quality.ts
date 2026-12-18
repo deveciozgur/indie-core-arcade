@@ -6,7 +6,7 @@
  * - Standart (60 FPS): ağır geçişler kapalı (DOF yok, yansıma ortamı donar, 1.0 piksel yoğunluğu, hafif bloom).
  * - Auto-FPS Guard: Sinematik moddayken ardışık 2 sn boyunca kare hızı eşiğin altında kalırsa bu oturum için
  *   otomatik olarak Standart'a geçer (ayar değişmez; Admin'de "yeniden dene" ile sıfırlanır).
- *   Eşik = min(52, ekranın ölçülen yenileme hızının %87'si) → 50 Hz TV'lerde gereksiz düşüş olmaz.
+ *   Eşik = min(60, ölçülen en iyi kare hızının %93'ü) → 60 Hz ekranda ~56; 50 Hz TV'lerde gereksiz düşüş olmaz.
  */
 import { useSyncExternalStore } from 'react';
 import { telemetry } from '../game/engine';
@@ -109,13 +109,13 @@ export function guardTick(dt: number) {
     return;
   }
   // ekran yenileme hızı: görülen en yüksek kararlı pencere (yavaşça unutulur). Varsayım yok → 50 Hz TV'de
-  // eşik ~43 FPS olur, gereksiz düşüş yapılmaz. Isınma sırasında da ölçülür (yalnızca karar ertelenir).
+  // eşik ~46 FPS olur, gereksiz düşüş yapılmaz. Isınma sırasında da ölçülür (yalnızca karar ertelenir).
   quality.refresh = Math.max(fps, quality.refresh * 0.995);
   if (warmup > 0) {
     warmup -= WINDOW;
     return;
   }
-  const threshold = Math.min(52, quality.refresh * 0.87);
+  const threshold = Math.min(60, quality.refresh * 0.93);
   if (quality.mode !== 'cinematic' || quality.tripped) {
     lowFor = 0;
     return;
