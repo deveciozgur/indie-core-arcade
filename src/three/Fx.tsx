@@ -198,6 +198,9 @@ export function Fx() {
         }
         frame.rollAt = frame.time + hitStopFor(e.grade); // tonoz hit-stop bitince başlar
         frame.warp = 1;
+        if (e.grade === 'perfect') frame.warpTint.setRGB(2.0, 1.5, 0.35);
+        else if (e.grade === 'great') frame.warpTint.setRGB(0.35, 1.8, 0.75);
+        else frame.warpTint.setRGB(1.9, 0.85, 0.15);
       }
       if (e.type === 'fail') {
         burstSmoke(0, frame.rocketY - 0.9, 26, 3.2, 1.2);
@@ -331,7 +334,7 @@ export function Fx() {
     const dt = frame.mdt; // hit-stop: partiküller donar
     const v = frame.v;
     const nz = frame.nozzle;
-    const thrust = v ? v.thrust : 0.3;
+    const thrust = frame.victoryY !== null ? 0.45 : v ? v.thrust : 0.3;
     const level = v ? v.stageIdx : 0;
 
     // ---- emisyon
@@ -347,7 +350,8 @@ export function Fx() {
       a.ring--;
       P.ring.spawn(nz.x, nz.y - 0.15, nz.z, 0, -rand(3, 5) * (0.5 + thrust), 0, 0.42, 0.14);
     }
-    a.smoke += dt * 9 * thrust;
+    // zirve turunda duman yok: ödülün önünü kapatmasın
+    if (frame.victoryY === null) a.smoke += dt * 9 * thrust;
     while (a.smoke > 1) {
       a.smoke--;
       P.smoke.spawn(nz.x + rand(-0.15, 0.15), nz.y - rand(0.6, 1.2), nz.z + rand(-0.15, 0.15), rand(-1.2, 1.2), -rand(1, 2.5), rand(-1.2, 1.2), rand(0.9, 1.5), rand(0.18, 0.32));
@@ -356,7 +360,7 @@ export function Fx() {
       a.summit += dt * 70;
       while (a.summit > 1) {
         a.summit--;
-        const i = P.conf.spawn(rand(-6, 6), frame.rocketY + rand(3, 6), rand(-2, 3), rand(-0.5, 0.5), rand(-1, 0), rand(-0.5, 0.5), rand(2.5, 3.5), rand(0.85, 1.3));
+        const i = P.conf.spawn(rand(-6, 6), frame.focusY + rand(3, 6), rand(-2, 3), rand(-0.5, 0.5), rand(-1, 0), rand(-0.5, 0.5), rand(2.5, 3.5), rand(0.85, 1.3));
         const c = CONFETTI_RGB[i % CONFETTI_RGB.length];
         P.conf.setColor(i, c[0], c[1], c[2]);
       }

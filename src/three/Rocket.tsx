@@ -246,6 +246,17 @@ export function Rocket() {
         finTarget = -0.4;
         roll = t * 9;
       }
+      // zirve turu: roket ödülün çevresinde hafif yatarak süzülür (konum FrameSync'ten gelir)
+      if (frame.victoryY !== null && (phase === 'summit' || phase === 'done')) {
+        syTarget = 1.05;
+        noseTarget = 1;
+        finTarget = 0;
+        roll = t * 1.5;
+        thrust = 0.5;
+        glow = 0.5;
+        x = frame.rocketX;
+        tiltTarget = Math.sin(t * 1.6) * 0.12;
+      }
       if (phase === 'fail' || (phase === 'done' && t - frame.failAt < 4)) {
         // tekleme → asılı kalma → 35° yatış → yaylı paraşüt → sarkaç
         const ft = t - frame.failAt;
@@ -289,7 +300,7 @@ export function Rocket() {
     }
 
     // ---- transformlar
-    pv.position.set(x, y + PIVOT, 0);
+    pv.position.set(x, y + PIVOT, frame.rocketZ);
     pv.rotation.z = s.tilt.x + sway;
     pv.rotation.x = pitch;
     squashG.current!.scale.set(sxz, sy, sxz);

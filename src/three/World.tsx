@@ -102,7 +102,7 @@ function Clouds() {
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, puffs.length]} receiveShadow frustumCulled={false}>
       <icosahedronGeometry args={[1, 3]} />
-      <meshStandardMaterial color="#f4f8ff" roughness={0.95} metalness={0} emissive="#cfe3ff" emissiveIntensity={0.12} />
+      <meshStandardMaterial color="#dfeaff" roughness={0.95} metalness={0} emissive="#8fb6ff" emissiveIntensity={0.08} />
     </instancedMesh>
   );
 }

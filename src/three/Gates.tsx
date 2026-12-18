@@ -19,6 +19,10 @@ const C = {
   white: new THREE.Color('#ffffff'),
   coral: new THREE.Color(PALETTE.coral),
   flame: new THREE.Color(PALETTE.flame),
+  /** ilk duraklar: açık mavi gökyüzünde okunan turuncu halka */
+  early: new THREE.Color('#ff5a1f'),
+  // açık gökyüzünde beyaza patlamayan kenar rengi (HDR değil)
+  edgeDay: new THREE.Color(1.05, 0.42, 0.02),
   // HDR (bloom için >1)
   eLime: new THREE.Color(0.6, 3.6, 1.4),
   eGold: new THREE.Color(3.8, 2.8, 0.5),
@@ -80,7 +84,9 @@ function GateLabel({ position, text, gold, soldOut, playing }: { position: [numb
     g.updateWorldMatrix(true, false);
     const obj = LV.obj.setFromMatrixPosition(g.matrixWorld);
     // kameranın arkasındaysa gizle (drei Html ile aynı kural)
-    const behind = LV.cam.setFromMatrixPosition(camera.matrixWorld).subVectors(obj, LV.cam).angleTo(camera.getWorldDirection(LV.dir)) > Math.PI / 2;
+    // zirve sahnesinde son kapının etiketi ödülün önünden çekilir (konum project() ile bozulmadan önce okunur)
+    const atSummit = frame.victoryY !== null && Math.abs(obj.y - frame.victoryY) < 2;
+    const behind = atSummit || LV.cam.setFromMatrixPosition(camera.matrixWorld).subVectors(obj, LV.cam).angleTo(camera.getWorldDirection(LV.dir)) > Math.PI / 2;
     if (behind === dom.shown) {
       dom.shown = !behind;
       dom.el.style.display = behind ? 'none' : 'block';
@@ -138,8 +144,8 @@ function shockDiscMaterial() {
       void main(){
         float r = length(vP);
         float ring = smoothstep(1.0 - uThick, 1.0 - uThick * 0.35, r) * (1.0 - smoothstep(1.0 - uThick * 0.35, 1.0, r));
-        float inner = smoothstep(0.2, 1.0, r) * 0.18;
-        gl_FragColor = vec4(uColor * (ring * 2.2 + inner) * uFade, 1.0);
+        float inner = smoothstep(0.2, 1.0, r) * 0.07;
+        gl_FragColor = vec4(uColor * (ring * 0.9 + inner) * uFade * uFade, 1.0);
       }`,
   });
 }
@@ -217,10 +223,11 @@ export function Gates({ settings, playing }: { settings: Settings; playing: bool
       const cur = v ? i === v.stageIdx && v.phase !== 'hit' && v.phase !== 'decision' && v.phase !== 'done' : i === 0;
       const big = i >= 6;
       const lock = cur && !!v && v.inZone;
+      const early = i < 3; // aydınlık gökyüzü durakları
       const near = cur && v ? Math.max(0, 1 - Math.abs(gateY(i) - frame.rocketY) / 5.6) : 0;
-      const base = passed || lock ? C.lime : big ? C.gold : C.teal;
+      const base = passed || lock ? C.lime : big ? C.gold : early ? C.early : C.teal;
       m.emissive.copy(base);
-      m.color.copy(passed || lock ? C.lime : big ? C.gold : C.white);
+      m.color.copy(passed || lock ? C.lime : big ? C.gold : early ? C.early : C.white);
       m.emissiveIntensity = lock ? 2.6 : passed ? 0.9 : cur ? 0.7 + near * 1.3 + Math.sin(t * 6) * 0.15 : 0.35;
       h.color.copy(base);
       const trail = Math.exp(-(t - passedAt.current[i]) * 1.1);
@@ -229,8 +236,12 @@ export function Gates({ settings, playing }: { settings: Settings; playing: bool
       if (aligned) m.emissiveIntensity = 3.6;
       const sc = snaps[i].step(aligned ? 0.86 : lock ? 0.95 : 1, dt);
       const ring = rings.current[i];
-      if (ring) ring.scale.setScalar(sc);
       const halo = halos.current[i];
+      // zirve sahnesi: son kapı ödülün önünden çekilir
+      const hide = frame.victoryY !== null && i === n - 1;
+      if (ring) ring.visible = !hide;
+      if (halo) halo.visible = !hide;
+      if (ring) ring.scale.setScalar(sc);
       if (halo) halo.scale.setScalar(sc * (1 + trail * 0.35) + Math.sin(t * 3 + i) * 0.02);
     }
 
@@ -317,10 +328,12 @@ export function Gates({ settings, playing }: { settings: Settings; playing: bool
       z.position.y = (top + bot) / 2;
       zoneEdgeT.current!.position.y = top;
       zoneEdgeB.current!.position.y = bot;
-      const col = v!.inZone ? C.lime : v!.phase === 'fail' ? C.coral : C.gold;
+      const col = v!.inZone ? C.lime : v!.phase === 'fail' ? C.coral : idx < 3 ? C.early : C.gold;
       zoneMat.color.copy(col);
-      edgeMat.color.copy(v!.inZone ? C.eLime : v!.phase === 'fail' ? C.eCoral : C.eGold);
-      zoneMat.opacity = v!.inZone ? 0.45 + Math.sin(t * 24) * 0.08 : 0.2 + Math.sin(t * 4) * 0.04;
+      edgeMat.color.copy(v!.inZone ? C.eLime : v!.phase === 'fail' ? C.eCoral : idx < 3 ? C.edgeDay : C.eGold);
+      // aydınlık gökyüzünde toplamalı karışım görünmez olur → normal karışım, daha yüksek opaklık
+      zoneMat.blending = idx < 3 ? THREE.NormalBlending : THREE.AdditiveBlending;
+      zoneMat.opacity = (v!.inZone ? 0.45 + Math.sin(t * 24) * 0.08 : 0.2 + Math.sin(t * 4) * 0.04) * (idx < 3 ? 1.6 : 1);
       const br = 1 + Math.sin(t * 4) * 0.02;
       z.scale.set(br, h, br);
     }
@@ -339,8 +352,8 @@ export function Gates({ settings, playing }: { settings: Settings; playing: bool
       const e = 1 - Math.pow(1 - u, 3);
       disc.visible = tor.visible = true;
       disc.position.y = tor.position.y = shocks.y[k];
-      disc.scale.setScalar(R * (1 + e * 3.6));
-      tor.scale.setScalar(1 + e * 2.4);
+      disc.scale.setScalar(R * (1 + e * 2.4));
+      tor.scale.setScalar(1 + e * 1.5);
       const dm = discMats[k];
       const perfect = shocks.gold[k] === 1;
       const sc = perfect ? C.eGold : shocks.gold[k] === 2 ? C.eFlame : C.eLime;
@@ -348,9 +361,9 @@ export function Gates({ settings, playing }: { settings: Settings; playing: bool
       (dm.uniforms.uColor.value as THREE.Color).copy(perfect ? C.eCyan : sc);
       dm.uniforms.uFade.value = 1 - u;
       dm.uniforms.uThick.value = 0.25 - u * 0.15;
-      if (perfect) disc.scale.setScalar(R * (1 + e * 4.6));
+      if (perfect) disc.scale.setScalar(R * (1 + e * 3.2));
       torusShockMats[k].color.copy(sc);
-      torusShockMats[k].opacity = (1 - u) * 0.9;
+      torusShockMats[k].opacity = (1 - u) * (1 - u) * 0.6;
     }
   });
 

@@ -8,8 +8,8 @@ import * as THREE from 'three';
  * Renkler önceden THREE.Color olarak hazırlanır; kare döngüsünde hiç nesne üretilmez.
  */
 const STOPS: { at: number; top: THREE.Color; bot: THREE.Color; fog: THREE.Color }[] = [
-  [0.0, '#1b8fe0', '#6fd3f0', '#9fdcf5'],
-  [0.3, '#1677c9', '#4fc3e0', '#8acbe8'],
+  [0.0, '#0a62cf', '#35aee8', '#6fc3ee'],
+  [0.3, '#0f55b4', '#2f9fd6', '#68b4dd'],
   [0.42, '#3a3f9e', '#e9734a', '#c77a73'],
   [0.56, '#2a1f6e', '#c2416a', '#7a3a78'],
   [0.7, '#141245', '#3a2470', '#231f5c'],
@@ -52,9 +52,9 @@ const SUMMIT = new THREE.Color(0.95, 0.62, 0.2); // zirve altın ışıltısı
  * gün batımı, yörüngede söner; zirvede altın ışıltı geri gelir. Rengi `out`a yazar, yoğunluğu döndürür.
  */
 export function horizonInto(alt: number, out: THREE.Color) {
-  const sun = 0.32 * (1 - smooth(0.25, 0.42, alt));
+  const sun = 0.2 * (1 - smooth(0.25, 0.42, alt));
   const sunset = 0.95 * smooth(0.3, 0.45, alt) * (1 - smooth(0.6, 0.76, alt));
-  const summit = 0.55 * smooth(0.82, 1, alt);
+  const summit = 0.2 * smooth(0.82, 1, alt);
   const total = sun + sunset + summit;
   if (total <= 0.0001) {
     out.setRGB(0, 0, 0);

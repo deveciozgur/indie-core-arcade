@@ -107,6 +107,7 @@ export function GameScreen({ settings, runtime, turbo = false, player, inputEnab
           scoreRef.current += SUMMIT_BONUS;
           const score = scoreRef.current;
           setP((s) => ({ ...s, score }));
+          setPops([]); // son isabet yazısı "ZİRVE!" ile üst üste binmesin
           pop('ZİRVE!', '#ffd32a', `+${SUMMIT_BONUS.toLocaleString('tr-TR')} ZİRVE BONUSU`);
           break;
         }

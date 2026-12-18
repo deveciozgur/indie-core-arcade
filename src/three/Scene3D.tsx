@@ -308,6 +308,16 @@ function FrameSync() {
     const prev = frame.rocketY;
     // donma sırasında roket yerinde kalır; bitince motorun gerçek konumuna "fırlar" (zamanlama motor tarafında, etkilenmez)
     if (!frame.frozen) frame.rocketY = v ? -v.rocketY * U : 0;
+    // zirve: roket ekran dışına çıkmaz, ödülün çevresinde tur atar (yalnızca görsel; motor kendi zamanlamasını sürdürür)
+    if (frame.victoryY !== null && v) {
+      const vt = frame.time - frame.victoryAt;
+      const k = easeInOut(clamp01(vt / 1.1));
+      const a = vt * 1.1 + Math.PI * 0.75;
+      const R = 1.95 * k;
+      frame.rocketX = Math.cos(a) * R;
+      frame.rocketZ = Math.sin(a) * R;
+      frame.rocketY = frame.victoryY + k * (1.1 + Math.sin(vt * 1.7) * 0.25);
+    } else frame.rocketX = frame.rocketZ = 0;
     const sp = Math.abs(frame.rocketY - prev) / Math.max(0.001, frame.dt);
     frame.speed += (Math.min(sp, 40) - frame.speed) * Math.min(1, frame.dt * 6);
     frame.focusY = frame.victoryY ?? frame.rocketY;
@@ -473,21 +483,51 @@ function VictoryPrize() {
     g.center();
     return g;
   }, []);
+  // ödülün arkasındaki perde: koyu lacivert hale (beyaz model net seçilsin) + yavaş dönen altın ışınlar
+  const backMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        uniforms: { uT: { value: 0 }, uK: { value: 0 } },
+        vertexShader: 'varying vec2 vP; void main(){ vP = position.xy / 6.5; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: `uniform float uT; uniform float uK; varying vec2 vP;
+          void main(){
+            float r = length(vP); float a = atan(vP.y, vP.x);
+            float fall = 1.0 - smoothstep(0.25, 1.0, r);
+            float ray = smoothstep(0.25, 0.85, 0.5 + 0.5 * sin(a * 12.0 + uT * 0.6)) * smoothstep(0.12, 0.4, r) * (1.0 - smoothstep(0.4, 1.0, r));
+            vec3 c = mix(vec3(0.012, 0.01, 0.06), vec3(0.75, 0.42, 0.06), ray * 0.6);
+            gl_FragColor = vec4(c, fall * 0.88 * uK);
+          }`,
+      }),
+    [],
+  );
+  const back = useRef<THREE.Mesh>(null);
+  const { camera } = useThree();
   const bez = useMemo(() => new THREE.QuadraticBezierCurve3(new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()), []);
   const pt = useMemo(() => new THREE.Vector3(), []);
-  const goldMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffd32a', metalness: 0.8, roughness: 0.2, emissive: '#ffb300', emissiveIntensity: 2.4 }), []);
-  const starMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#fff3b0', metalness: 0.5, roughness: 0.25, emissive: '#ffd32a', emissiveIntensity: 3.2 }), []);
+  const goldMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffd32a', metalness: 0.8, roughness: 0.2, emissive: '#ffb300', emissiveIntensity: 1.1 }), []);
+  const starMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#fff3b0', metalness: 0.5, roughness: 0.25, emissive: '#ffd32a', emissiveIntensity: 1.4 }), []);
 
   useFrame(() => {
     const g = root.current!;
     const show = frame.victoryY !== null && !(sceneBus.runtime?.[7]?.soldOut ?? false);
     g.visible = show;
     const L = vLight.current!;
-    L.intensity = show ? 10 : 0;
+    L.intensity = show ? 2.2 : 0;
+    const bk = back.current!;
+    bk.visible = show;
     if (!show) return;
     const t = frame.time;
     const vt = t - frame.victoryAt;
     const Y = frame.victoryY!;
+    backMat.uniforms.uT.value = frame.shaderTime;
+    backMat.uniforms.uK.value = clamp01(vt / 0.6);
+    // perde her zaman kameraya bakar ve ödülün 4 birim arkasında durur
+    bk.position.set(-camera.position.x, 0, -camera.position.z).normalize().multiplyScalar(4);
+    bk.position.y = Y + 0.2;
+    bk.quaternion.copy(camera.quaternion);
     // kavisli uçuş (arc trajectory): sağ alttan yukarı yay çizip merkeze
     bez.v0.set(7, Y - 5, 4);
     bez.v1.set(6, Y + 3.5, 2);
@@ -495,7 +535,7 @@ function VictoryPrize() {
     const u = clamp01(vt / 1.5);
     g.position.copy(bez.getPoint(easeInOut(u), pt));
     L.position.set(g.position.x, g.position.y + 1.5, g.position.z + 2);
-    g.scale.setScalar(Math.max(0.01, 0.15 + easeOutBack(u) * 0.62));
+    g.scale.setScalar(Math.max(0.01, 0.15 + easeOutBack(u) * 0.8));
     const m = model.current!;
     m.rotation.y = vt * (u < 1 ? 5 : 1.1) + Math.sin(vt * 1.3) * 0.15;
     m.position.y = u >= 1 ? Math.sin((vt - 1.5) * 1.6) * 0.08 : 0;
@@ -516,7 +556,10 @@ function VictoryPrize() {
 
   return (
     <>
-    <pointLight ref={vLight} color="#ffd32a" intensity={0} distance={8} />
+    <pointLight ref={vLight} color="#ffe3a0" intensity={0} distance={8} />
+    <mesh ref={back} material={backMat} visible={false} renderOrder={-5}>
+      <planeGeometry args={[13, 13]} />
+    </mesh>
     <group ref={root} visible={false}>
       <group ref={model}>
         <primitive object={ps5} />
@@ -552,11 +595,12 @@ function ChampionHalo() {
   useFrame(() => {
     const o = g.current!;
     k.current += ((sceneBus.champion ? 1 : 0) - k.current) * Math.min(1, frame.dt * 3);
-    o.visible = k.current > 0.01;
+    // zirve sahnesinde ödülün kendi halkaları var
+    o.visible = k.current > 0.01 && (frame.victoryY === null || (sceneBus.runtime?.[7]?.soldOut ?? false));
     if (!o.visible) return;
     const t = frame.time;
     // zirvede PS5'in yanında değil, roketin üzerinde parlasın
-    o.position.set(0, frame.rocketY + 0.1, 0);
+    o.position.set(frame.rocketX, frame.rocketY + 0.1, frame.rocketZ);
     o.scale.setScalar(k.current * (1 + Math.sin(t * 3) * 0.04));
     o.children[0].rotation.set(1.25, 0, t * 1.6);
     o.children[1].rotation.set(1.85, t * 0.9, 0.4);

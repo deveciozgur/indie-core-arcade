@@ -3,6 +3,10 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Changed
+- Clearer hits: the speed lines are thinner, stay at the edges and take the colour of the hit quality (gold, green, orange), and the shock ring no longer covers the rocket.
+- Stronger summit scene: the main prize is larger and evenly lit in front of a dark halo with golden rays, and the rocket circles it instead of flying off the screen. "ZİRVE!" ("SUMMIT!") no longer overlaps the last hit text.
+- Stages 1–3 are easier to read: deeper blue sky, orange rings and a clearly visible target zone.
 
 ## [1.1.27] - 2026-12-18
 ### Changed

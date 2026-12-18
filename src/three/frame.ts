@@ -9,6 +9,9 @@ export const frame = {
   v: null as EngineView | null,
   /** roket burnunun 3D y konumu */
   rocketY: 0,
+  /** roketin yatay konumu: uçuşta 0; zirvede ödülün çevresinde tur atarken değişir (yalnızca görsel) */
+  rocketX: 0,
+  rocketZ: 0,
   /** saniye */
   time: 0,
   /**
@@ -37,6 +40,8 @@ export const frame = {
   nozzle: new THREE.Vector3(0, -1.66, 0),
   /** son vuruştan beri "warp" yoğunluğu 0..1 (hız çizgileri) */
   warp: 0,
+  /** hız çizgilerinin rengi: son isabetin kalitesi (MÜKEMMEL altın/camgöbeği · harika yeşil · kıl payı turuncu) */
+  warpTint: new THREE.Color(0.5, 1.5, 1.8),
   /** hit-stop: bu zamana kadar hareket donar (yalnız parlama + halka dalgası çalışır) */
   hitStopUntil: -10,
   frozen: false,
