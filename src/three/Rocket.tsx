@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { clamp01, easeInOut, Spring } from './anim';
 import { frame, PALETTE } from './frame';
+import { power } from './power';
 
 /** Lathe profili: alttan üste (y artan) noktalar */
 const lathe = (pts: [number, number][], seg = 32) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg);
@@ -34,6 +35,9 @@ export function Rocket() {
   const chute = useRef<THREE.Group>(null);
   const nose = useRef<THREE.Group>(null);
   const flameRoot = useRef<THREE.Group>(null);
+  const aura = useRef<THREE.Group>(null);
+  const ringA = useRef<THREE.Mesh>(null);
+  const ringB = useRef<THREE.Mesh>(null);
 
   const st = useRef({
     sy: new Spring(1, 320, 14), // dikey ölçek (ezilme/uzama), hafif aşmalı
@@ -145,6 +149,10 @@ export function Rocket() {
       flameHalo: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.9, 2.6), transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false }),
       // gövde neon enerji şeritleri (HDR camgöbeği): itkiyle parlar, beklemede nefes alır
       neon: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.8, 2.4), toneMapped: false }),
+      // kombo ışıması: gövdenin biraz büyüğü, yalnızca arka yüzleri çizilir → silüetin çevresinde parlak kontur
+      aura: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false }),
+      // kombo enerji halkaları (x5 ve x8)
+      ring: new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, fog: false }),
     }),
     [],
   );
@@ -160,6 +168,9 @@ export function Rocket() {
   const glowHot = useMemo(() => new THREE.Color(4.5, 1.4, 0.1), []);
   const lightWarm = useMemo(() => new THREE.Color('#ff8a2a'), []);
   const lightHot = useMemo(() => new THREE.Color('#ffd9a8'), []);
+  const innerHot = useMemo(() => new THREE.Color(5, 4.4, 2.6), []);
+  const haloCool = useMemo(() => new THREE.Color(0.35, 1.9, 2.6), []);
+  const auraC = useMemo(() => new THREE.Color(), []);
   const lightCyan = useMemo(() => new THREE.Color('#9ff3ff'), []);
 
   useFrame(() => {
@@ -315,7 +326,14 @@ export function Rocket() {
 
     // alev (tekleme dahil)
     const flick = 1 + Math.sin(t * 38) * 0.08 + Math.sin(t * 23) * 0.06;
-    const L = thrust > 0.02 ? (0.35 + thrust * 1.1) * flick : 0.0001;
+    const L = thrust > 0.02 ? (0.35 + thrust * 1.1) * flick * (1 + power.level * 0.1 + power.pop * 0.35) : 0.0001;
+    // kombo: alev kademe rengine döner; beyaz çekirdek de renklenir (yoksa renk uzaktan okunmaz)
+    const fk = Math.min(1, power.level);
+    mats.flameOuter.color.copy(power.color).multiplyScalar(1 - 0.45 * fk);
+    // aydınlık gökyüzünde toplamalı alev beyaza karışır → kombo alevi normal karışımla arka planı örter
+    mats.flameOuter.blending = fk > 0.3 ? THREE.NormalBlending : THREE.AdditiveBlending;
+    mats.flameInner.color.copy(innerHot).lerp(auraC.copy(power.color).multiplyScalar(0.6).addScalar(0.35), fk);
+    mats.flameHalo.color.copy(haloCool).lerp(auraC.copy(power.color).multiplyScalar(0.7), fk);
     flameOuter.current!.scale.set(1 + thrust * 0.25, L, 1 + thrust * 0.25);
     flameInner.current!.scale.set(0.55, L * 0.62, 0.55);
     // neon hale: gövdeden geniş, daha kısa; itki arttıkça (yüksek duraklar, vuruş) parlar ve titrer
@@ -335,6 +353,29 @@ export function Rocket() {
     const nk = (0.55 + Math.min(1.4, thrust) * 0.75) * (0.85 + Math.sin(t * 5.5) * 0.15);
     const gold = thrust > 1 ? Math.min(1, (thrust - 1) * 2) : 0;
     mats.neon.color.setRGB((0.04 + gold * 2.4) * nk, (1.15 + gold * 0.6) * nk, 2.0 * (1 - gold * 0.85) * nk);
+    // ---- kombo gelişimi: neon + motor ışığı kademe rengine döner, gövdede kontur ışıması, x5'te bir, x8'de iki halka
+    const lv = Math.min(1, power.level);
+    if (lv > 0.01) {
+      mats.neon.color.lerp(auraC.copy(power.color).multiplyScalar(0.75 * nk), lv);
+      pl.color.lerp(auraC.copy(power.color).multiplyScalar(0.28), lv * 0.7);
+    }
+    const au = aura.current!;
+    au.visible = power.level > 0.02;
+    if (au.visible) {
+      mats.aura.color.copy(power.color);
+      mats.aura.opacity = Math.min(0.9, 0.3 + power.level * 0.16 + power.pop * 0.4) * lv * (0.88 + Math.sin(t * 7) * 0.12);
+      const g = 1 + power.pop * 0.18;
+      au.scale.set(g, 1 + power.pop * 0.04, g);
+    }
+    const rA = clamp01(power.level - 1);
+    const rB = clamp01(power.level - 2);
+    mats.ring.color.copy(power.color).multiplyScalar(0.8);
+    ringA.current!.visible = rA > 0.02;
+    ringB.current!.visible = rB > 0.02;
+    ringA.current!.scale.setScalar(Math.max(0.001, rA * (1 + power.pop * 0.5)));
+    ringB.current!.scale.setScalar(Math.max(0.001, rB * (1 + power.pop * 0.5)));
+    ringA.current!.rotation.set(Math.PI / 2 + Math.sin(t * 1.9) * 0.3, Math.cos(t * 1.9) * 0.3, 0);
+    ringB.current!.rotation.set(Math.PI / 2 + Math.cos(t * 2.3) * 0.45, Math.sin(t * 2.3) * 0.45, 0);
 
     // nozülün dünya konumu (egzoz partikülleri ve plazma izi buradan çıkar) – nesne üretmeden
     flameRoot.current!.updateWorldMatrix(true, false);
@@ -356,6 +397,11 @@ export function Rocket() {
             <group position-y={-BASE}>
               <group ref={body} scale={[0.86, 1, 0.86]}>
                 <mesh geometry={geo.bodyG} material={mats.white} castShadow receiveShadow />
+                {/* kombo ışıması (silüet konturu) */}
+                <group ref={aura} visible={false}>
+                  <mesh geometry={geo.bodyG} material={mats.aura} scale={[1.2, 1.03, 1.2]} />
+                  <mesh geometry={geo.noseG} material={mats.aura} position-y={-0.37} scale={[1.2, 1.18, 1.2]} />
+                </group>
                 <group ref={nose} position-y={-0.36}>
                   <mesh geometry={geo.noseG} material={mats.coral} castShadow />
                 </group>
@@ -400,6 +446,13 @@ export function Rocket() {
                   <meshBasicMaterial ref={nozzleGlow} color="#ffb347" transparent opacity={0.5} depthWrite={false} toneMapped={false} />
                 </mesh>
               </group>
+              {/* kombo enerji halkaları: x5'te bir, x8'de iki */}
+              <mesh ref={ringA} material={mats.ring} position-y={-0.95} visible={false}>
+                <torusGeometry args={[0.72, 0.02, 8, 56]} />
+              </mesh>
+              <mesh ref={ringB} material={mats.ring} position-y={-0.55} visible={false}>
+                <torusGeometry args={[0.62, 0.016, 8, 56]} />
+              </mesh>
               <group ref={flameRoot} position={[0, -1.66, 0]}>
                 <mesh ref={flameHalo} geometry={geo.flameG} material={mats.flameHalo} />
                 <mesh ref={flameOuter} geometry={geo.flameG} material={mats.flameOuter} />

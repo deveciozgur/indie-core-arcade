@@ -3,6 +3,8 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Added
+- The rocket evolves with the combo: from x3 the flame and trail turn cyan, from x5 violet with a glowing outline and an energy ring, and at x8 gold with two rings. The flame and trail also grow longer, and everything falls back when the streak ends. Visual only; timing and prize odds are unchanged.
 
 ## [1.1.28] - 2026-12-18
 ### Changed

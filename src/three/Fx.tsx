@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { sceneBus } from '../game/bus';
 import { frame, gateY, hitStopFor } from './frame';
+import { power } from './power';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -119,7 +120,7 @@ export function Fx() {
   const sparkRef = useRef<THREE.InstancedMesh>(null);
   const confRef = useRef<THREE.InstancedMesh>(null);
   const P = useMemo(() => ({ fire: new Pool(320), ring: new Pool(24), smoke: new Pool(160), spark: new Pool(260), conf: new Pool(480) }), []);
-  const cache = useMemo(() => ({ dummy: new THREE.Object3D(), zero: new THREE.Matrix4().makeScale(0, 0, 0), color: new THREE.Color() }), []);
+  const cache = useMemo(() => ({ dummy: new THREE.Object3D(), zero: new THREE.Matrix4().makeScale(0, 0, 0), color: new THREE.Color(), tint: new THREE.Color() }), []);
   const acc = useRef({ fire: 0, ring: 0, smoke: 0, summit: 0 });
   const sparkColor = useMemo(() => new THREE.Color(5, 4.2, 1.6), []);
 
@@ -252,6 +253,7 @@ export function Fx() {
     const step = (pool: Pool, mesh: THREE.InstancedMesh | null, kind: number, dt: number) => {
       if (!mesh) return;
       let colorDirty = false;
+      const tintK = Math.min(1, power.level);
       let dirty = false; // canlı parçacık yoksa ve sıfırlanacak bir şey kalmadıysa GPU'ya yükleme yapılmaz
       for (let i = 0; i < pool.n; i++) {
         if (!pool.alive[i]) {
@@ -311,11 +313,13 @@ export function Fx() {
           const c0 = PLASMA[k];
           const c1 = PLASMA[k + 1];
           color.setRGB(c0[0] + (c1[0] - c0[0]) * w, c0[1] + (c1[1] - c0[1]) * w, c0[2] + (c1[2] - c0[2]) * w);
+          // kombo kademesi: plazma kademe rengine döner; parlaklık düşürülür, yoksa üst üste binen parçacıklar beyaza patlar
+          if (tintK > 0.01) color.lerp(cache.tint.copy(power.color).multiplyScalar(Math.max(color.r, color.g, color.b) / 9), tintK * Math.min(1, 0.75 + u));
           mesh.setColorAt(i, color);
           colorDirty = true;
         } else if (kind === RING) {
           const f = (1 - u) * (1 - u);
-          color.setRGB(3.4 * f, 1.4 * f, 0.35 * f);
+          color.copy(power.color).multiplyScalar(f * (1 - 0.4 * tintK));
           mesh.setColorAt(i, color);
           colorDirty = true;
         } else if (kind === CONF) {

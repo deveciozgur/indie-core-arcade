@@ -19,6 +19,7 @@ import { heartbeatPulse } from './tension';
 import { Rocket } from './Rocket';
 import { SpeedLines } from './SpeedLines';
 import { Trail } from './Trail';
+import { stepPower } from './power';
 import { World } from './World';
 
 /** Çevrimdışı "stüdyo HDRI": RoomEnvironment → PMREM (PBR yansımaları için) */
@@ -301,6 +302,7 @@ function FrameSync() {
     const v = e ? e.view : null;
     frame.v = v;
     if (!v) frame.victoryY = null;
+    stepPower(v ? v.combo : 0, frame.dt); // kombo → roketin gelişimi
     const wasFrozen = frame.frozen;
     frame.frozen = frame.time < frame.hitStopUntil;
     if (wasFrozen && !frame.frozen) frame.releasedAt = frame.time;
