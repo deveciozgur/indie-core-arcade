@@ -15,7 +15,7 @@ import { ChampionScreen, isChampionLog } from './components/ChampionScreen';
 import { demoFlight } from './game/demo';
 import { desktop, useUpdateStatus } from './lib/desktop';
 import { EdgeFlash } from './components/EdgeFlash';
-import { HudWarmup } from './components/HudWarmup';
+import { curtain, HudWarmup } from './components/HudWarmup';
 import { ScaledStage } from './components/ScaledStage';
 import { StampSelect } from './components/StampSelect';
 import { SoundBadge } from './components/SoundBadge';
@@ -291,6 +291,7 @@ export default function App() {
         e.preventDefault();
         if (e.repeat) return;
         if (performance.now() - screenAt.current < 1500) return; // geçiş kilidi
+        if (curtain.up) return; // açılış perdesi: oyun arkada görünmeden başlamasın
         const s = settingsRef.current;
         if (s.requireApproval && credits <= 0) return;
         if (faultRef.current) return; // kayıt arızası: görevli müdahalesi gerekli (üstte uyarı bandı)

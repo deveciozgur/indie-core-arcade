@@ -2,9 +2,14 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ComboBadge, CountText, PopText } from './GameScreen';
 
+/** açılış perdesi ekranda mı (App: perde varken SPACE oyunu görünmeden başlatmasın) */
+export const curtain = { up: true };
+
 const START_MS = 600;
 const STEP_MS = 110;
 const STEPS = 18;
+/** perde en fazla bu kadar sürer: boş önbellekte shader derlemesi adımları geciktirip perdeyi ~5 sn'ye uzatıyordu */
+const MAX_MS = 3500;
 
 const POPS = [
   { text: 'PERFECT!', color: '#eaffff', neon: true },
@@ -28,7 +33,14 @@ export function HudWarmup() {
     const id = window.setTimeout(() => setStep((s) => s + 1), step < 0 ? START_MS : STEP_MS);
     return () => clearTimeout(id);
   }, [step]);
+  useEffect(() => {
+    const id = window.setTimeout(() => setStep(STEPS), MAX_MS);
+    return () => clearTimeout(id);
+  }, []);
   const done = step >= STEPS;
+  useEffect(() => {
+    curtain.up = !done;
+  }, [done]);
   return (
     <>
       {step >= 0 && !done && <Samples step={step} />}

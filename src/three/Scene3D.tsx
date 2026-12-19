@@ -315,7 +315,8 @@ function FrameSync() {
       const vt = frame.time - frame.victoryAt;
       const k = easeInOut(clamp01(vt / 1.1));
       const a = vt * 1.1 + Math.PI * 0.75;
-      const R = 1.95 * k;
+      // ödül tükendiyse sahnede model yok: roket ortada kalır
+      const R = (sceneBus.runtime?.[7]?.soldOut ?? false) ? 0 : 1.95 * k;
       frame.rocketX = Math.cos(a) * R;
       frame.rocketZ = Math.sin(a) * R;
       frame.rocketY = frame.victoryY + k * (1.1 + Math.sin(vt * 1.7) * 0.25);

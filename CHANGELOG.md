@@ -3,6 +3,14 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+### Fixed
+- Pressing SPACE while the start-up screen is showing no longer starts a game hidden behind it.
+- When the stage 8 prize is sold out, the rocket stays in the centre of the summit scene instead of circling an empty spot.
+- The start-up screen never lasts longer than about 4 seconds (it took up to 5.5 seconds on the first launch after an update).
+- The aurora behind the summit no longer shows a hard vertical edge while the camera turns.
+
+### Security
+- Updated `semver` (used by the updater and the build tools) to 7.8.6, which fixes a moderate denial-of-service issue (GHSA-rfgr-cjwv-66j6).
 
 ## [1.1.29] - 2026-12-18
 ### Added

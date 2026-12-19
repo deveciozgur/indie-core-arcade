@@ -226,7 +226,7 @@ function Aurora() {
       vertexShader:
         'uniform float t; uniform float seed; varying vec2 vUv; void main(){ vUv = uv; vec3 p = position; p.z += sin(p.x*0.35 + t*0.8 + seed)*1.6; p.y += sin(p.x*0.2 + t*0.5 + seed)*0.8; gl_Position = projectionMatrix * modelViewMatrix * vec4(p,1.0); }',
       fragmentShader:
-        'uniform float t; uniform vec3 c1; uniform vec3 c2; uniform float seed; varying vec2 vUv; void main(){ float band = smoothstep(0.0,0.35,vUv.y) * (1.0 - smoothstep(0.55,1.0,vUv.y)); float wave = 0.55 + 0.45*sin(vUv.x*18.0 + t*1.5 + seed*3.0); vec3 col = mix(c1, c2, vUv.y) * 1.25; gl_FragColor = vec4(col, band * wave * 0.38); }',
+        'uniform float t; uniform vec3 c1; uniform vec3 c2; uniform float seed; varying vec2 vUv; void main(){ float band = smoothstep(0.0,0.35,vUv.y) * (1.0 - smoothstep(0.55,1.0,vUv.y)); float wave = 0.55 + 0.45*sin(vUv.x*18.0 + t*1.5 + seed*3.0); float side = smoothstep(0.0, 0.3, vUv.x) * (1.0 - smoothstep(0.7, 1.0, vUv.x)); vec3 col = mix(c1, c2, vUv.y) * 1.25; gl_FragColor = vec4(col, band * side * wave * 0.38); }', // side: zirvede kamera dönerken düzlemin kesik kenarı görünmesin
     });
   const m1 = useMemo(() => make('#ffd32a', '#2ed573', 0.3), []);
   const m2 = useMemo(() => make('#ffa502', '#00d2d3', 2.1), []);
