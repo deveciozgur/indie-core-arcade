@@ -3,6 +3,8 @@
 Every published version is listed on GitHub Releases (`deveciozgur/indie-core-arcade`) and reaches the kiosks through OTA updates. Version numbers are assigned by `npm run ship`. The admin PIN is never written in this file.
 
 ## [Unreleased]
+
+## [1.1.30] - 2026-12-19
 ### Fixed
 - Pressing SPACE while the start-up screen is showing no longer starts a game hidden behind it.
 - When the stage 8 prize is sold out, the rocket stays in the centre of the summit scene instead of circling an empty spot.
